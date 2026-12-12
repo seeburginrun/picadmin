@@ -1,4 +1,5 @@
 """The server around the Picade routes: login, control tokens and the maintenance helper."""
+import base64
 import hashlib
 import os
 import importlib
@@ -55,5 +56,6 @@ def test_status_has_what_the_page_reads(tmp_path, monkeypatch):
     s = server(tmp_path, monkeypatch)
     r = s.app.test_client().get("/api/status", headers=CTL, environ_base=ENV)
     assert r.status_code == 401         # a control token can't read status
-    st = s.app.test_client().get("/api/status", environ_base={"REMOTE_ADDR": "127.0.0.1"}).get_json()
+    auth = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
+    st = s.app.test_client().get("/api/status", headers=auth, environ_base=ENV).get_json()
     assert {"hostname", "ip", "app_version", "throttled", "cpu_temp", "load", "disk_total", "uptime"} <= set(st)
