@@ -1,0 +1,79 @@
+/* picadmin admin page: shared components. Reads tokens.css only; pages add layout on top.
+   Button: base (secondary; .ghost is the same look), .primary, .danger (+ .armed), .icon, .sm;
+   states: hover, active, focus-visible, disabled, loading (aria-busy). */
+[hidden] { display: none !important; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg-art, none), var(--bg); background-attachment: fixed; color: var(--fg); font: var(--text-base)/var(--leading-body) var(--body); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* time fields move focus into a segment, so they never match :focus-visible */
+input[type=time]:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+code { font-family: var(--mono); font-size: var(--text-xs); background: var(--surface-2); padding: 1px var(--space-1); border-radius: var(--radius-xs); }
+
+button, .btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); position: relative;
+  font: 600 var(--text-md) var(--body); color: var(--fg); background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3);
+  cursor: pointer; text-decoration: none;
+  transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+button:hover, .btn:hover { border-color: var(--accent-edge); }
+button:active, .btn:active { transform: translateY(1px); }
+button:disabled, button[aria-disabled="true"] { opacity: .55; cursor: not-allowed; transform: none; }
+button.primary, .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button.primary:hover, .btn.primary:hover { background: var(--primary-600); border-color: var(--primary-600); }
+button.danger { color: var(--bad-text); background: var(--bad-soft); border-color: var(--bad-edge); }
+button.danger:hover { border-color: var(--bad); }
+button.danger.armed { background: var(--bad); color: var(--on-solid); border-color: var(--bad); }
+button.icon { padding: var(--space-2) var(--space-3); min-width: 40px; }
+button.sm, .btn.sm, .chips button { padding: var(--space-1) var(--space-3); font-size: var(--text-sm); }
+/* loading: the label hides under a spinner so the width holds */
+button[aria-busy="true"], .btn[aria-busy="true"] { color: transparent; pointer-events: none; }
+button[aria-busy="true"]::after, .btn[aria-busy="true"]::after {
+  content: ""; position: absolute; inset: 0; margin: auto; width: 1em; height: 1em; border-radius: 50%;
+  border: 2px solid var(--muted); border-right-color: transparent; animation: spin 700ms linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+
+input[type=text], input[type=search], input[type=password], input[type=number], input[type=time], select, textarea {
+  font: var(--text-base) var(--body); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--field-edge, var(--line)); border-radius: var(--radius-sm); padding: var(--space-2) var(--space-3); min-width: 0;
+}
+textarea { width: 100%; font: var(--text-sm)/1.55 var(--mono); resize: vertical; tab-size: 2; }
+input[type=range] { accent-color: var(--accent); }
+input:user-invalid { border-color: var(--bad); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card, var(--radius-md)); padding: var(--space-4); min-width: 0; box-shadow: var(--card-glow, none); }
+/* neon only: headings and the focus ring glow (the tokens are unset in the other themes) */
+h1, h2, .brand b { text-shadow: var(--text-glow, none); }
+:root[data-theme="neon"] :focus-visible { box-shadow: 0 0 0 4px rgb(255 63 210 / .35); }
+
+.pill { font-size: var(--text-xs); padding: var(--space-0) var(--space-3); border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.pill.ok { color: var(--ok-text); border-color: var(--ok-edge); }
+.pill.bad { color: var(--bad-text); border-color: var(--bad-edge); }
+.pill.ok::before, .pill.bad::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: var(--space-1); vertical-align: 1px; }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius-sm); overflow: hidden; }
+.seg button { border: 0; border-radius: 0; padding: var(--space-1) var(--space-3); background: transparent; font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+/* theme switch: the segmented control; hidden without JS (it needs theme.js) */
+html:not(.js) .theme-seg { display: none; }
+
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+
+.stats { display: grid; gap: var(--space-3); }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); padding: var(--space-3); display: grid; gap: var(--space-0); }
+.stat .k { font-size: var(--text-xs); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.stat .v { font: 600 var(--text-lg) var(--mono); font-variant-numeric: tabular-nums; }
+.stat .s { font-size: var(--text-xs); color: var(--muted); }
+.bar { height: 5px; background: var(--line); border-radius: var(--radius-xs); overflow: hidden; margin-top: var(--space-1); }
+.bar i { display: block; height: 100%; background: var(--accent); }
+
+.msg, .msgline { font-size: var(--text-sm); min-height: 18px; }
+:is(.msg, .msgline).err { color: var(--bad-text); }
+:is(.msg, .msgline).ok { color: var(--ok-text); }
+
+details.help { font-size: var(--text-sm); color: var(--muted); }
+details.help summary { cursor: pointer; color: var(--fg); font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+}

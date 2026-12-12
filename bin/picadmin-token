@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Machine tokens for the API (Home Assistant, scripts, other apps): each allowed only some scopes.
+
+  sudo picadmin-token add <name> <scope,scope>   prints the new token once
+  sudo picadmin-token list
+  sudo picadmin-token remove <name>
+
+Scopes: status (GET /api/status), control (GET and POST /api/picade/volume; POST /api/action
+screen-on, screen-off).
+Only a SHA-256 of each token is kept, in config/.api_tokens; the admin password still covers
+everything else.
+"""
+import hashlib
+import os
+import re
+import secrets
+import shutil
+import sys
+from pathlib import Path
+
+SCOPES = {"status", "control"}
+CFG = Path(os.environ.get("PICADMIN_CONFIG", "/opt/picadmin/config"))
+FILE = CFG / ".api_tokens"
+
+
+def read():
+    if not FILE.exists():
+        return []
+    return [l.split() for l in FILE.read_text().splitlines() if len(l.split()) == 3]
+
+
+def write(rows):
+    tmp = FILE.with_suffix(".tmp")
+    tmp.write_text("".join(" ".join(r) + "\n" for r in rows))
+    os.chmod(tmp, 0o600)
+    try:
+        shutil.chown(tmp, CFG.owner(), CFG.group())
+    except (PermissionError, LookupError):
+        pass
+    tmp.replace(FILE)
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    rows = read()
+    if cmd == "add" and len(argv) == 4:
+        name, scopes = argv[2], set(argv[3].split(","))
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", name):
+            sys.exit("Name: letters, digits, . _ - only.")
+        if not scopes <= SCOPES:
+            sys.exit(f"Unknown scope: {', '.join(sorted(scopes - SCOPES))}. Use: {', '.join(sorted(SCOPES))}")
+        token = secrets.token_urlsafe(32)
+        rows = [r for r in rows if r[0] != name] + [[name, ",".join(sorted(scopes)), hashlib.sha256(token.encode()).hexdigest()]]
+        write(rows)
+        print(f"Token for {name} ({', '.join(sorted(scopes))}); it isn't shown again:\n{token}")
+    elif cmd == "list":
+        for r in rows:
+            print(f"{r[0]}: {r[1]}")
+        if not rows:
+            print("No tokens.")
+    elif cmd == "remove" and len(argv) == 3:
+        kept = [r for r in rows if r[0] != argv[2]]
+        if len(kept) == len(rows):
+            sys.exit(f"No token named {argv[2]}.")
+        write(kept)
+        print(f"Removed {argv[2]}.")
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

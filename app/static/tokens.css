@@ -1,0 +1,118 @@
+/* picadmin admin page: design tokens.
+   Themes: classic dark (default), light, and Retro neon, picked with data-theme on <html>
+   (theme.js); with none chosen, light follows the device. Each device page sets
+   its own accent with data-device on <html> (see device-admin.css). This file is the style guide. */
+:root {
+  color-scheme: dark;
+  /* colour: layered greys for depth (bg < surface < surface-2), one accent */
+  --bg: #121419; --surface: #1a1d24; --surface-2: #222630; --line: #2c313c;
+  --fg: #ecebe8; --muted: #969ca8; --field-edge: #6b7280;
+  --accent: #f5c542; --accent-ink: #1a1500;
+  --ok: #5cc28a; --warn: #f1b552; --bad: #ef6b5e;
+  /* fixed hardware colours: a screen and a bezel are black in either theme */
+  --screen: #0a0b0d; --screen-fg: #f0f0f0; --bezel: #000;
+  --on-solid: #fff; /* text on a solid status fill (an armed danger button) */
+  --screen-accent: #f5c542; /* the board's own amber on its black screen */
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .25);
+  --shadow-2: 0 18px 18px rgb(0 0 0 / .35);
+  --shadow-toast: 0 8px 24px rgb(0 0 0 / .35);
+
+  /* type: body 15px; fixed UI steps, a fluid title step */
+  --body: "Figtree", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --display: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, Menlo, Consolas, monospace;
+  --text-2xs: .6875rem;   /* 11px */
+  --text-xs: .75rem;      /* 12px */
+  --text-sm: .8125rem;    /* 13px */
+  --text-md: .875rem;     /* 14px */
+  --text-base: .9375rem;  /* 15px */
+  --text-lg: 1.25rem;     /* 20px */
+  --text-xl: clamp(1.25rem, 1.1rem + .5vw, 1.375rem);
+  --leading-tight: 1.2; --leading-body: 1.5;
+
+  /* space: 4px steps (space-N = N x 4px) and a 2px hairline step */
+  --space-0: 2px; --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-10: 40px;
+  --space-page: clamp(16px, 2vw + 8px, 24px);
+
+  /* radius */
+  --radius-xs: 4px; --radius-sm: 8px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 999px;
+
+  /* motion */
+  --dur-micro: 120ms; --dur-short: 200ms; --dur-max: 250ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #eef0f3; --surface: #ffffff; --surface-2: #f4f5f8; --line: #d9dde4;
+    --fg: #1b1d22; --muted: #5d6470; --field-edge: #7b828d;
+    --accent: #8a6400; --accent-ink: #ffffff;
+    --ok: #23885a; --warn: #b07210; --bad: #c63d31;
+    --shadow-1: 0 1px 2px rgb(20 30 50 / .08);
+    --shadow-2: 0 18px 18px rgb(20 30 50 / .18);
+    --shadow-toast: 0 8px 24px rgb(20 30 50 / .18);
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef0f3; --surface: #ffffff; --surface-2: #f4f5f8; --line: #d9dde4;
+  --fg: #1b1d22; --muted: #5d6470; --field-edge: #7b828d;
+  --accent: #8a6400; --accent-ink: #ffffff;
+  --ok: #23885a; --warn: #b07210; --bad: #c63d31;
+  --shadow-1: 0 1px 2px rgb(20 30 50 / .08);
+  --shadow-2: 0 18px 18px rgb(20 30 50 / .18);
+  --shadow-toast: 0 8px 24px rgb(20 30 50 / .18);
+}
+
+/* Retro neon: deep violet night, neon pink and cyan, a faint synthwave grid. Chosen with the
+   header switch (data-theme="neon"); it overrides each device's own accent on purpose. */
+:root[data-theme="neon"], :root[data-theme="neon"][data-device] {
+  color-scheme: dark;
+  --bg: #0b0614; --surface: #150a24; --surface-2: #1e0f34; --line: #4a2a78;
+  --fg: #f6eeff; --muted: #b9a6dc; --field-edge: #8a63cc;
+  --accent: #ff3fd2; --accent-ink: #1a0014; --neon-2: #2ee6ff;
+  --ok: #3dff9a; --warn: #ffd23f; --bad: #ff5c7a;
+  --shadow-1: 0 0 0 1px rgb(255 63 210 / .12);
+  --shadow-2: 0 0 24px rgb(255 63 210 / .35);
+  --shadow-toast: 0 0 24px rgb(46 230 255 / .35);
+  --card-glow: 0 0 0 1px rgb(255 63 210 / .18), 0 0 28px -8px rgb(255 63 210 / .45);
+  --text-glow: 0 0 10px rgb(255 63 210 / .55);
+  --bg-art:
+    linear-gradient(transparent 0 calc(100% - 1px), rgb(46 230 255 / .07) calc(100% - 1px)) 0 0 / 100% 48px,
+    linear-gradient(90deg, transparent 0 calc(100% - 1px), rgb(255 63 210 / .06) calc(100% - 1px)) 0 0 / 48px 100%,
+    radial-gradient(120% 70% at 50% 0%, rgb(255 63 210 / .14), transparent 70%);
+}
+
+/* ramps and soft tints, mixed from the active palette so every theme and accent gets them */
+:root {
+  --primary-50: color-mix(in oklab, var(--accent) 8%, var(--bg));
+  --primary-100: color-mix(in oklab, var(--accent) 16%, var(--bg));
+  --primary-200: color-mix(in oklab, var(--accent) 30%, var(--bg));
+  --primary-300: color-mix(in oklab, var(--accent) 48%, var(--bg));
+  --primary-400: color-mix(in oklab, var(--accent) 72%, var(--bg));
+  --primary-500: var(--accent);
+  --primary-600: color-mix(in oklab, var(--accent) 86%, var(--fg));
+  --primary-700: color-mix(in oklab, var(--accent) 68%, var(--fg));
+  --primary-800: color-mix(in oklab, var(--accent) 48%, var(--fg));
+  --primary-900: color-mix(in oklab, var(--accent) 30%, var(--fg));
+  --neutral-50: color-mix(in oklab, var(--fg) 3%, var(--bg));
+  --neutral-100: color-mix(in oklab, var(--fg) 7%, var(--bg));
+  --neutral-200: color-mix(in oklab, var(--fg) 13%, var(--bg));
+  --neutral-300: color-mix(in oklab, var(--fg) 22%, var(--bg));
+  --neutral-400: color-mix(in oklab, var(--fg) 38%, var(--bg));
+  --neutral-500: color-mix(in oklab, var(--fg) 54%, var(--bg));
+  --neutral-600: color-mix(in oklab, var(--fg) 67%, var(--bg));
+  --neutral-700: color-mix(in oklab, var(--fg) 79%, var(--bg));
+  --neutral-800: color-mix(in oklab, var(--fg) 89%, var(--bg));
+  --neutral-900: color-mix(in oklab, var(--fg) 96%, var(--bg));
+  --ok-edge: color-mix(in srgb, var(--ok) 45%, var(--line));
+  --ok-text: color-mix(in srgb, var(--ok) 80%, var(--fg)); /* green text on a surface: 4.5:1 or better in both themes */
+  --bad-edge: color-mix(in srgb, var(--bad) 45%, var(--line));
+  --bad-soft: color-mix(in srgb, var(--bad) 16%, var(--surface));
+  --bad-text: color-mix(in srgb, var(--bad) 80%, var(--fg)); /* red text on --bad-soft: 5:1 or better in both themes */
+  --warn-soft: color-mix(in srgb, var(--warn) 18%, var(--surface));
+  --warn-edge: color-mix(in srgb, var(--warn) 40%, var(--line));
+  --accent-soft: color-mix(in srgb, var(--accent) 13%, var(--surface));
+  --accent-edge: color-mix(in srgb, var(--accent) 50%, var(--line));
+}

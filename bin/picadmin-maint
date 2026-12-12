@@ -1,0 +1,82 @@
+#!/bin/bash
+# picadmin maintenance helper. Installed to /usr/local/sbin, root-owned, and the only command
+# the web service may run with sudo. Every action is listed here.
+set -uo pipefail
+APP=/opt/picadmin
+OWNER=$(stat -c %U "$APP")
+OWNER_HOME=$(getent passwd "$OWNER" | cut -d: -f6)
+SETUP="$OWNER_HOME/RetroPie-Setup"
+ES='^/opt/retropie/supplementary/emulationstation/emulationstation'
+
+case "${1:-}" in
+  restart-web)
+    systemd-run --quiet --on-active=1 systemctl restart picadmin
+    echo "Web service restarting. Reload this page in a few seconds." ;;
+  reboot)
+    systemd-run --quiet --on-active=2 systemctl reboot
+    echo "Rebooting in 2 seconds. Back in about a minute." ;;
+  shutdown)
+    systemd-run --quiet --on-active=2 systemctl poweroff
+    echo "Shutting down. Wait for the green LED to stop, then unplug." ;;
+  update-app)
+    if [ ! -d "$APP/.git" ]; then
+      echo "$APP is not a git checkout, so there is nothing to pull."
+      echo "Re-run install.sh from a newer copy instead."; exit 1
+    fi
+    sudo -u "$OWNER" git -C "$APP" pull --ff-only 2>&1 || exit 1
+    systemd-run --quiet --on-active=2 systemctl restart picadmin
+    echo "Updated. The web service restarts in 2 seconds." ;;
+  update-os)
+    if systemctl is-active --quiet picadmin-update; then echo "An update is already running."; exit 1; fi
+    systemd-run --quiet --unit=picadmin-update --collect /bin/sh -c \
+      'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confold full-upgrade && apt-get -y autoremove && echo "UPDATE FINISHED"'
+    echo "OS update started in the background. Check the 'Update log'; reboot if the kernel was updated." ;;
+  update-retropie)
+    # Fetch the latest RetroPie-Setup, then update every installed emulator and EmulationStation
+    # (binaries where RetroPie has them), and restart EmulationStation.
+    [ -x "$SETUP/retropie_packages.sh" ] || { echo "RetroPie-Setup not found in $SETUP."; exit 1; }
+    if systemctl is-active --quiet picadmin-update; then echo "An update is already running."; exit 1; fi
+    # es-restart is created as $OWNER: emulationstation.sh (run as $OWNER) must be able to remove it
+    systemd-run --quiet --unit=picadmin-update --collect /bin/sh -c "
+      sudo -u '$OWNER' git -C '$SETUP' pull --ff-only && __user='$OWNER' __nodialog=1 '$SETUP/retropie_packages.sh' setup update_packages
+      rc=\$?
+      sudo -u '$OWNER' touch /tmp/es-restart
+      pkill -f '$ES' || true
+      if [ \$rc -eq 0 ]; then echo 'UPDATE FINISHED'; else echo \"UPDATE FAILED (exit \$rc)\"; fi"
+    echo "Emulator update started in the background (often 30 to 60 minutes). Follow it in the update log." ;;
+  install-skyscraper)
+    # Build and install Skyscraper through RetroPie-Setup, configured for $OWNER (not root:
+    # without __user, RetroPie sets the module up for whoever runs it)
+    [ -x "$SETUP/retropie_packages.sh" ] || { echo "RetroPie-Setup not found in $SETUP."; exit 1; }
+    if systemctl is-active --quiet picadmin-update; then echo "An update or install is already running."; exit 1; fi
+    systemd-run --quiet --unit=picadmin-update --collect /bin/sh -c "
+      __user='$OWNER' __nodialog=1 '$SETUP/retropie_packages.sh' skyscraper
+      # RetroPie creates the config folder as root even with __user; Skyscraper runs as $OWNER
+      [ -d /opt/retropie/configs/all/skyscraper ] && chown -R '$OWNER:$OWNER' /opt/retropie/configs/all/skyscraper
+      if [ -x /opt/retropie/supplementary/skyscraper/Skyscraper ]; then echo 'SKYSCRAPER INSTALLED'; else echo 'SKYSCRAPER INSTALL FAILED'; fi"
+    echo "Installing Skyscraper in the background (about 10 minutes). Follow it in the update log." ;;
+  screen-off)
+    # EmulationStation holds the display, so stop it, then kmsblank turns the HDMI output off
+    # (the monitor sleeps). Never mid-game: a running emulator is left alone.
+    if pgrep -f '^/opt/retropie/emulators/' >/dev/null; then echo "A game is running; the screen stays on."; exit 1; fi
+    pgrep -x kmsblank >/dev/null && { echo "The screen is already off."; exit 0; }
+    # with no /tmp/es-* marker, emulationstation.sh just exits (es-shutdown would power the Pi off)
+    pkill -f "$ES" || true
+    for i in $(seq 1 20); do pgrep -f "$ES" >/dev/null || break; sleep 0.5; done
+    # kmsblank keeps the output blank until it reads a line; a pipe that never writes holds it
+    systemd-run --quiet --unit=picadmin-blank --collect /bin/sh -c 'sleep infinity | exec /usr/bin/kmsblank'
+    echo "Screen off." ;;
+  screen-on)
+    systemctl stop picadmin-blank 2>/dev/null || true
+    pgrep -f "$ES" >/dev/null && { echo "The screen is on."; exit 0; }
+    systemctl restart getty@tty1                       # autologin starts EmulationStation again
+    echo "Screen on: EmulationStation is starting." ;;
+  logs)
+    case "${2:-}" in
+      web)    journalctl -u picadmin -n 200 --no-pager -o short-iso ;;
+      update) journalctl -u picadmin-update -n 300 --no-pager -o short-iso ;;
+      *) echo "usage: picadmin-maint logs web|update"; exit 2 ;;
+    esac ;;
+  *)
+    echo "usage: picadmin-maint restart-web|reboot|shutdown|update-app|update-os|update-retropie|install-skyscraper|screen-off|screen-on|logs <unit>"; exit 2 ;;
+esac

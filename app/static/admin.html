@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en" data-device="picade">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<script src="/static/theme.js"></script>
+<title>Picade</title>
+<link rel="icon" href="/static/picade-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/components.css">
+<link rel="stylesheet" href="/static/device-admin.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <img src="/static/picade-icon.svg" alt="" width="38" height="38">
+      <b>Picade</b>
+    </div>
+    <span class="host" id="host">…</span>
+    <div class="pills">
+      <span class="pill" id="esState">Connecting…</span>
+      <span class="pill" id="volState" hidden></span>
+    </div>
+    <button type="button" id="layoutEdit" aria-pressed="false">Edit layout</button>
+    <div class="seg theme-seg" role="group" aria-label="Theme">
+      <button type="button" data-theme-choice="system" aria-pressed="true">System</button>
+      <button type="button" data-theme-choice="dark" aria-pressed="false">Classic dark</button>
+      <button type="button" data-theme-choice="neon" aria-pressed="false">Retro neon</button>
+      <button type="button" data-theme-choice="light" aria-pressed="false">Light</button>
+    </div>
+  </header>
+
+  <div class="layout-bar" id="layoutBar" hidden>
+    <span>Move cards with the arrows, or drag them by <b>⠿</b>. <b>Wide</b> makes a card span the page.</span>
+    <span class="msgline" id="layoutMsg" aria-live="polite"></span>
+    <button type="button" id="layoutReset">Reset to default</button>
+    <button type="button" id="layoutDone">Done</button>
+  </div>
+
+  <div class="banner" id="pwwarn" hidden>No admin password is set, so anyone on your network can use this page. On the Picade run <code>sudo picadmin-passwd</code>.</div>
+
+  <main class="board" id="board">
+    <section class="card" data-card="roms" aria-labelledby="h-roms">
+      <h2 id="h-roms">ROMs <span class="tag" id="romTotal"></span></h2>
+      <div class="pl-head">
+        <span class="sys-icon" id="sysIcon"></span>
+        <label for="sysSel">System</label>
+        <select id="sysSel"></select>
+      </div>
+      <form class="say" id="upForm">
+        <label for="upFiles">Add ROMs to <b id="upSys">…</b></label>
+        <div class="say-row">
+          <input type="file" id="upFiles" name="files" multiple required>
+          <button class="primary" id="upBtn" type="submit">Upload</button>
+        </div>
+        <label class="hint"><input type="checkbox" id="upReplace"> Replace files that are already there</label>
+        <div class="msgline" id="upMsg" aria-live="polite"></div>
+      </form>
+      <input type="search" id="romFilter" placeholder="Filter this system" aria-label="Filter ROMs in this system" spellcheck="false">
+      <ul class="pl rom-list" id="romList" aria-label="ROMs in this system" tabindex="0"></ul>
+    </section>
+
+      <section class="card" data-card="sound" aria-labelledby="h-sound">
+        <h2 id="h-sound">Sound</h2>
+        <div class="field">
+          <label for="vol">Volume</label>
+          <div class="ctl"><input type="range" id="vol" min="0" max="100" step="1"><output id="volOut" for="vol">–</output></div>
+          <small>Kept across reboots and games. The Picade's speaker DAC has no volume knob of its own, so this sets the system volume EmulationStation and RetroArch both use.</small>
+        </div>
+        <div class="say-row"><button id="muteBtn" aria-pressed="false">Mute</button></div>
+      </section>
+
+      <section class="card" data-card="btn" aria-labelledby="h-btn">
+        <h2 id="h-btn">Buttons</h2>
+        <form class="form" id="btnForm">
+          <p class="note">Which Picade button does each job, in games (RetroArch) and in the menus (EmulationStation). Takes effect at the next game; restart EmulationStation for the menus.</p>
+          <div class="pl-head">
+            <label for="profSel">Profile</label>
+            <select id="profSel"></select>
+            <button type="button" id="profLoad">Load</button>
+            <button type="button" class="danger sm" id="profDelete">Delete</button>
+          </div>
+          <figure class="cab" aria-labelledby="cabCap">
+            <svg viewBox="0 0 640 290" role="img" aria-labelledby="cabCap" id="cabSvg">
+              <rect class="cab-body" x="40" y="20" width="560" height="232" rx="18"/>
+              <text class="cab-edge" x="320" y="282" text-anchor="middle">front</text>
+              <g class="joy"><circle cx="150" cy="118" r="38" class="joy-base"/><circle cx="150" cy="118" r="18" class="joy-ball"/><text x="150" y="182" text-anchor="middle" class="slot-label">joystick</text></g>
+              <g class="slot" data-slot="blue-top"><circle cx="300" cy="92" r="26" class="b-blue"/><text x="300" y="134" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="blue-bottom"><circle cx="300" cy="172" r="26" class="b-blue"/><text x="300" y="214" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="yellow-top"><circle cx="390" cy="92" r="26" class="b-yellow"/><text x="390" y="134" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="yellow-bottom"><circle cx="390" cy="172" r="26" class="b-yellow"/><text x="390" y="214" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="pink-top"><circle cx="480" cy="92" r="26" class="b-pink"/><text x="480" y="134" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="pink-bottom"><circle cx="480" cy="172" r="26" class="b-pink"/><text x="480" y="214" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="front-left"><circle cx="250" cy="252" r="13" class="b-black"/><text x="250" y="230" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="front-right"><circle cx="390" cy="252" r="13" class="b-black"/><text x="390" y="230" text-anchor="middle" class="slot-label"></text></g>
+              <g class="slot" data-slot="side-left"><circle cx="40" cy="136" r="13" class="b-black"/><text x="62" y="140" class="slot-label"></text></g>
+              <g class="slot" data-slot="side-right"><circle cx="600" cy="136" r="13" class="b-black"/><text x="578" y="140" text-anchor="end" class="slot-label"></text></g>
+            </svg>
+            <figcaption id="cabCap">The Picade from above, front at the bottom: joystick, the blue, yellow and pink action buttons, and the black buttons on the front and sides. <span id="cabNote"></span></figcaption>
+          </figure>
+          <div class="say-row">
+            <button type="button" id="learnBtn">Learn layout</button>
+            <button type="button" id="learnSkip" hidden>Skip this one</button>
+            <button type="button" id="learnCancel" hidden>Cancel</button>
+            <span class="msgline" id="learnMsg" aria-live="assertive"></span>
+          </div>
+          <div class="pressed" id="pressedBox">
+            <span class="hint">Not sure which button is which? Press one on the Picade:</span>
+            <span class="pill" id="pressed" aria-live="polite">waiting…</span>
+          </div>
+          <div class="btn-grid" id="btnGrid"></div>
+          <p class="hint" id="btnCombos"></p>
+          <div class="say-row"><button type="submit" id="btnSave">Save buttons</button><span class="msgline" id="btnMsg" aria-live="polite"></span></div>
+          <div class="say-row">
+            <input type="text" id="profName" placeholder="Profile name, e.g. Street Fighter" aria-label="Name for a new profile" maxlength="40">
+            <button type="button" id="profStore">Store as profile</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="card" data-card="es" aria-labelledby="h-es">
+        <h2 id="h-es">EmulationStation</h2>
+        <div class="stats" id="stats"></div>
+        <div class="maint-acts"><button id="esRestart">Restart EmulationStation</button></div>
+      </section>
+
+  <section class="card wide" data-card="romm" aria-labelledby="h-romm">
+    <h2 id="h-romm">From RomM <span class="tag" id="rommState">not connected</span></h2>
+    <form class="form" id="rommConnect" hidden>
+      <p class="note">Copy games from your RomM library onto the Picade, so they play without the network. In RomM, open your profile, create a client token called <b>picade</b> with the <code>platforms.read</code> and <code>roms.read</code> scopes, and paste it here. It is kept on the Picade only.</p>
+      <div class="field"><label for="rommUrl">RomM address</label><input type="text" id="rommUrl" value="" placeholder="http://192.168.1.10:8486" autocomplete="url" spellcheck="false"></div>
+      <div class="field"><label for="rommToken">Client token</label><input type="password" id="rommToken" autocomplete="off" spellcheck="false"></div>
+      <div class="say-row"><button class="primary" type="submit" id="rommConnectBtn">Connect</button><span class="msgline" id="rommMsg" aria-live="polite"></span></div>
+    </form>
+    <div class="stack stack-3" id="rommBrowse" hidden>
+      <div class="pl-head">
+        <label for="rommPlat">Platform</label>
+        <select id="rommPlat"></select>
+        <input type="text" id="rommQ" placeholder="Search" aria-label="Search games" spellcheck="false">
+      </div>
+      <div class="say-row">
+        <button type="button" id="rommSendAll">Send all missing games</button>
+        <button type="button" class="danger" id="rommStop" hidden>Stop the queue</button>
+        <span class="msgline" id="rommAllMsg" aria-live="polite"></span>
+      </div>
+      <ul class="pl" id="rommList" aria-label="Games in RomM" tabindex="0"></ul>
+      <div class="say-row"><button id="rommMore" hidden>Show more</button><span class="hint" id="rommCount"></span><button class="danger sm" id="rommDisconnect" type="button">Disconnect RomM</button></div>
+    </div>
+  </section>
+
+  <section class="card wide" data-card="scr" aria-labelledby="h-scr">
+    <h2 id="h-scr">Scraping <span class="tag" id="skyState">checking…</span></h2>
+    <div class="grid-bottom">
+      <form class="form" id="esScrForm">
+        <h3 class="subhead">EmulationStation's scraper</h3>
+        <p class="note">Used when you scrape from EmulationStation's own menu (Start, then Scraper). It can't log in, so it scrapes anonymously.</p>
+        <div class="field"><label for="esSrc">Source</label><select id="esSrc"></select></div>
+        <div class="field"><label for="esW">Image width (px)</label><input type="number" id="esW" min="0" max="2000"></div>
+        <div class="field"><label for="esH">Image height (px)</label><input type="number" id="esH" min="0" max="2000"><small>0 keeps the picture's shape.</small></div>
+        <label class="check"><input type="checkbox" id="esRatings"> Fetch ratings</label>
+        <div class="say-row"><button type="submit" id="esScrSave">Save</button><span class="msgline" id="esScrMsg" aria-live="polite"></span></div>
+      </form>
+
+      <div class="form" id="skyBox">
+        <h3 class="subhead">Skyscraper</h3>
+        <p class="note">RetroPie's scraper, run from here, with more sources. It fetches box art, descriptions and more, then writes EmulationStation's game lists and restarts EmulationStation.</p>
+        <div id="skyInstall" hidden>
+          <div class="say-row"><button type="button" id="skyInstallBtn">Install Skyscraper</button></div>
+          <small class="hint">Built from source through RetroPie-Setup; about 10 minutes. Follow it in the update log below.</small>
+        </div>
+        <div class="stack stack-3" id="skyRun" hidden>
+          <fieldset class="checks"><legend>Sources</legend><div id="skySources"></div></fieldset>
+          <fieldset class="checks"><legend>Systems <button type="button" class="sm" id="skyAll">All</button></legend><div id="skySystems" class="sys-checks"></div></fieldset>
+          <div class="say-row">
+            <button type="button" id="skyStart">Start scraping</button>
+            <button type="button" class="danger" id="skyCancel" hidden>Cancel</button>
+            <span class="msgline" id="skyMsg" aria-live="polite"></span>
+          </div>
+          <div class="log" id="skyLog" tabindex="0" aria-label="Scrape log">No scrape run yet.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card wide" data-card="m" aria-labelledby="h-m">
+    <h2 id="h-m">Updates and maintenance</h2>
+    <p class="note" id="updNote">Each update runs in the background; follow it in the update log below.</p>
+    <div class="maint-acts">
+      <button data-update="emulators">Update emulators</button>
+      <button data-update="os">Update OS</button>
+      <button data-act="update-app">Update this page (git pull)</button>
+      <button data-act="restart-web">Restart web service</button>
+      <button class="danger" data-act="reboot" data-confirm="1">Reboot</button>
+      <button class="danger" data-act="shutdown" data-confirm="1">Shut down</button>
+    </div>
+    <div class="log" id="log" aria-live="polite" tabindex="0" aria-label="Log">Ready.</div>
+    <div class="say-row">
+      <select id="logUnit" aria-label="Log to show"><option value="update">Update log</option><option value="web">Web service log</option></select>
+      <button id="logBtn">Show log</button>
+    </div>
+  </section>
+  </main>
+
+  <footer>Picade · <a href="https://github.com/seeburginrun/picadmin">picadmin by seeburginrun</a> (source code, AGPL-3.0) · <span id="ver"></span></footer>
+</div>
+<script src="/static/pixel-icons.js"></script>
+<script src="/static/picade-admin.js"></script>
+<script src="/static/page-layout.js"></script>
+</body>
+</html>

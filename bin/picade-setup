@@ -1,0 +1,44 @@
+#!/bin/bash
+# Picade one-time setup, run by install.sh --display=picade (as root, for the RetroPie user).
+#  - RetroArch saves and save states go to ~/RetroPie/saves (out of the ROM folders, so a
+#    backup can skip the ROMs and still keep the saves); existing ones move there.
+#  - EmulationStation's volume control drives the PCM software volume from /etc/asound.conf
+#    (the Picade HAT's DAC has no hardware volume, so "HDMI" controls nothing).
+# Safe to run again. Run it when no game is open: RetroArch rewrites its config on exit.
+set -euo pipefail
+U="${1:?usage: picade-setup <retropie-user>}"
+H=$(getent passwd "$U" | cut -d: -f6)
+CFG=/opt/retropie/configs/all/retroarch.cfg
+ES="$H/.emulationstation/es_settings.cfg"
+SAVES="$H/RetroPie/saves"
+
+if pgrep -x retroarch >/dev/null; then
+  echo "A game is running (retroarch). Close it and run this again: sudo $0 $U"; exit 1
+fi
+
+sudo -u "$U" mkdir -p "$SAVES"
+if [ -f "$CFG" ]; then
+  for key in savefile_directory savestate_directory; do
+    if grep -qE "^$key *=" "$CFG"; then
+      sed -i "s|^$key *=.*|$key = \"$SAVES\"|" "$CFG"
+    else
+      echo "$key = \"$SAVES\"" >> "$CFG"
+    fi
+  done
+  echo "RetroArch saves now go to $SAVES"
+else
+  echo "No $CFG found (is RetroPie installed?); skipped the save folders."
+fi
+
+moved=0
+while IFS= read -r -d '' f; do
+  dest="$SAVES/$(basename "$f")"
+  if [ -e "$dest" ]; then echo "Kept in place (a save with that name already exists): $f"; continue; fi
+  sudo -u "$U" mv -n "$f" "$dest" && moved=$((moved + 1))
+done < <(find "$H/RetroPie/roms" -type f \( -name '*.srm' -o -name '*.state' -o -name '*.state[0-9]*' -o -name '*.state.auto' \) -print0 2>/dev/null)
+echo "Moved $moved existing save file(s) to $SAVES"
+
+if [ -f "$ES" ] && grep -q 'name="AudioDevice"' "$ES"; then
+  sed -i 's|<string name="AudioDevice" value="[^"]*" />|<string name="AudioDevice" value="PCM" />|' "$ES"
+  echo "EmulationStation's volume now controls PCM (takes effect when it next starts)"
+fi

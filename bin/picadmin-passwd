@@ -1,0 +1,19 @@
+#!/bin/sh
+# Set the admin page password (user name is always "admin").
+set -e
+CFG="${PICADMIN_CONFIG:-/opt/picadmin/config}"
+OWNER=$(stat -c %U "$CFG")
+python3 - "$CFG/.admin_password" <<'PY'
+import getpass, os, sys
+from werkzeug.security import generate_password_hash
+p1 = getpass.getpass("New admin password: ")
+p2 = getpass.getpass("Repeat: ")
+if not p1 or p1 != p2:
+    sys.exit("Passwords empty or different; nothing changed.")
+path = sys.argv[1]
+with open(path, "w") as f:
+    f.write(generate_password_hash(p1) + "\n")
+os.chmod(path, 0o600)
+print("Saved. Log in to the admin page as user 'admin'.")
+PY
+chown "$OWNER": "$CFG/.admin_password" 2>/dev/null || true

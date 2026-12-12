@@ -1,0 +1,17 @@
+[Unit]
+Description=picadmin web service (the Picade's admin page)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Group=__USER__
+EnvironmentFile=-/etc/default/picadmin
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/picadmin/app/server.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

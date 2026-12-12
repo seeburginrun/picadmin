@@ -1,0 +1,7 @@
+# picadmin environment
+PICADMIN_PORT=8080
+PICADMIN_CONFIG=/opt/picadmin/config
+
+# Pi backups address, so updates make a lite backup first (blank = no backup step)
+#PICADE_PIBACKUP_URL=http://192.168.1.10:8750
+#PICADE_PIBACKUP_NAME=picade
