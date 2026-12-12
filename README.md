@@ -149,7 +149,6 @@ they must be able to get its source code.
 ## Credits
 
 - The screenshots show made-up games on a demo Picade.
-
 - picadmin started as part of [piz-marquee](https://github.com/seeburginrun/piz-marquee).
 - [RetroPie](https://retropie.org.uk/) and its RetroPie-Setup scripts do the emulator updates and
   install Skyscraper.
