@@ -8,6 +8,8 @@ picadmin is a web admin page for a Pimoroni Picade running RetroPie. From any br
 network you can add and remove ROMs, set the volume, map the buttons, scrape box art, restart
 EmulationStation, and update RetroPie and the OS, without plugging a keyboard into the cabinet.
 
+![The admin page: ROMs, sound, buttons and EmulationStation, with made-up games](docs/admin.png)
+
 > [!CAUTION]
 > Use picadmin on your own home network only. The admin page uses a password over plain HTTP, so
 > don't forward its port or put it on the internet. See [Security](#security).
@@ -23,6 +25,8 @@ EmulationStation, and update RetroPie and the OS, without plugging a keyboard in
 | From RomM | Send games from a [RomM](https://romm.app/) server straight to the Picade |
 | Scraping | Get box art and descriptions with EmulationStation's scraper or Skyscraper |
 | Updates and maintenance | Update the emulators and the OS in the background, update picadmin, read the logs, reboot and shut down |
+
+![RomM and scraping](docs/scraping.png)
 
 ## Built with
 
@@ -143,6 +147,8 @@ under the same licence. That includes running a changed copy for other people ov
 they must be able to get its source code.
 
 ## Credits
+
+- The screenshots show made-up games on a demo Picade.
 
 - picadmin started as part of [piz-marquee](https://github.com/seeburginrun/piz-marquee).
 - [RetroPie](https://retropie.org.uk/) and its RetroPie-Setup scripts do the emulator updates and
