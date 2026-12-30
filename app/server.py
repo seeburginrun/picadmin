@@ -7,6 +7,8 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -35,13 +37,36 @@ def is_local():
     return request.remote_addr in ("127.0.0.1", "::1")
 
 
+#: after this many different wrong passwords in a minute, an address has to wait
+WRONG_TRIES, WRONG_WINDOW_S = 10, 60
+_wrong = {}                 # (address, hash of the wrong password) -> when; in memory only
+_wrong_lock = threading.Lock()
+
+
+def paused(address):
+    """Whether this address has guessed too often. The same wrong password counts once, so an open
+    page still sending an old password can't lock its owner out."""
+    now = time.monotonic()
+    with _wrong_lock:
+        for key in [k for k, at in _wrong.items() if now - at >= WRONG_WINDOW_S]:
+            del _wrong[key]
+        return sum(a == address for a, _ in _wrong) >= WRONG_TRIES
+
+
 def authorised():
     if not PASSWORD_FILE.exists():
         return True             # no password set yet; the page shows a warning
     auth = request.authorization
     if not auth or auth.username != "admin":
         return False
-    return check_password_hash(PASSWORD_FILE.read_text().strip(), auth.password or "")
+    if paused(request.remote_addr):
+        abort(429, "Too many wrong passwords. Wait a minute, then try again.")
+    password = auth.password or ""
+    if check_password_hash(PASSWORD_FILE.read_text().strip(), password):
+        return True
+    with _wrong_lock:
+        _wrong.setdefault((request.remote_addr, hash(password)), time.monotonic())
+    return False
 
 
 #: what a "control" token may do here: these actions (never maintenance), and the volume

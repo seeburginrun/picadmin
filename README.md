@@ -127,7 +127,7 @@ report errors, but the page loads.
 
 | What | Protected by |
 |---|---|
-| Admin page and its API | The `admin` password, sent with HTTP Basic authentication over plain HTTP |
+| Admin page and its API | The `admin` password, sent with HTTP Basic authentication over plain HTTP. After 10 different wrong passwords in a minute, that device has to wait a minute |
 | Other apps | Machine tokens with scopes. The Picade keeps only a SHA-256 hash of each token |
 | Root actions | One root-owned helper, `picadmin-maint`, with a fixed list of actions. It's the only command the web service may run with `sudo` |
 | ROM uploads and deletes | Each file stays inside its own system's folder |
