@@ -19,7 +19,7 @@
   }
   function apply(layout) {
     const l = layout || DEFAULT, byId = Object.fromEntries(cards().map(c => [c.dataset.card, c]));
-    l.order.forEach(id => { if (byId[id]) board.append(byId[id]); });
+    [...l.order, ...DEFAULT.order.filter(id => !l.order.includes(id))].forEach(id => { if (byId[id]) board.append(byId[id]); });
     cards().forEach(c => { c.classList.toggle('wide', l.wide.includes(c.dataset.card)); syncTools(c); });
   }
   function cache(layout) { try { layout ? localStorage.setItem(CACHE, JSON.stringify(layout)) : localStorage.removeItem(CACHE); } catch (e) { /* storage blocked */ } }

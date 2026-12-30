@@ -30,7 +30,10 @@
     try { localStorage.setItem('picade-sys', sys); } catch (e) { /* storage blocked */ }
     $('#upSys').textContent = sys;
     $('#sysIcon').replaceChildren(PixelIcons.svg(sys, 32));
-    return api('GET', '/api/picade/roms/' + encodeURIComponent(sys)).then(r => {
+    const url = encodeURIComponent(sys);
+    return Promise.all([api('GET', '/api/picade/roms/' + url), api('GET', '/api/picade/marks/' + url).catch(e => { log(e.message); return { marks: null }; })]).then(([r, m]) => {
+      if (sysSel.value !== sys) return;                          // another system was picked meanwhile
+      marks = m.marks; changes = {}; renderMarkBar();
       const ul = $('#romList'); ul.replaceChildren();
       if (!r.files.length) { const li = document.createElement('li'); li.innerHTML = '<span class="idx">–</span><div class="t"><b>No ROMs yet</b><div>Add some with the form above.</div></div>'; ul.append(li); return; }
       r.files.forEach((f, i) => {
@@ -41,6 +44,7 @@
         const d = document.createElement('div'); d.textContent = `${fmtBytes(f.bytes)} · added ${new Date(f.modified * 1000).toLocaleDateString()}`;
         t.append(b, d);
         const meta = document.createElement('div'); meta.className = 'meta';
+        if (marks) meta.append(markBox(f.name, 'favorite', 'Favourite'), markBox(f.name, 'kidgame', 'Kids'));
         const del = document.createElement('button'); del.className = 'danger sm'; del.textContent = 'Delete';
         del.setAttribute('aria-label', `Delete ${f.name}`);
         let to;
@@ -59,6 +63,106 @@
       });
     });
   }
+  // favourites and children's games: tick several, then save them in one go, because EmulationStation restarts
+  let marks = null, changes = {};
+  function markBox(name, tag, text) {
+    const lab = document.createElement('label'), cb = document.createElement('input'), was = !!(marks[name] || {})[tag];
+    lab.className = 'check'; cb.type = 'checkbox'; cb.checked = was;
+    cb.setAttribute('aria-label', `${text}: ${name}`);
+    cb.addEventListener('change', () => {
+      const c = changes[name] || (changes[name] = {});
+      if (cb.checked === was) delete c[tag]; else c[tag] = cb.checked;
+      if (!Object.keys(c).length) delete changes[name];
+      renderMarkBar();
+    });
+    lab.append(cb, ' ' + text); return lab;
+  }
+  function renderMarkBar() {
+    const n = Object.keys(changes).length;
+    $('#markBar').hidden = !n;
+    $('#markMsg').textContent = `${n} ${n === 1 ? 'game' : 'games'} changed. Saving restarts EmulationStation.`;
+  }
+  $('#markUndo').addEventListener('click', loadRoms);
+  $('#markSave').addEventListener('click', () => {
+    const b = $('#markSave'); b.setAttribute('aria-busy', 'true');
+    api('POST', '/api/picade/marks/' + encodeURIComponent(sysSel.value), { changes })
+      .then(r => { log(`Saved marks on ${r.saved} game(s)`); loadRoms(); loadKids(); })
+      .catch(e => { $('#markMsg').textContent = 'Not saved: ' + e.message; }).finally(() => b.removeAttribute('aria-busy'));
+  });
+
+  // ── every system: search and duplicates ──
+  function row(first, title, sub, end) {
+    const li = document.createElement('li'), idx = document.createElement('span'), t = document.createElement('div'), b = document.createElement('b'), d = document.createElement('div');
+    idx.className = 'idx icon'; t.className = 't';
+    if (first instanceof Node) idx.append(first); else idx.textContent = first;
+    b.textContent = title; d.textContent = sub; t.append(b, d); li.append(idx, t);
+    if (end) { const m = document.createElement('div'), k = document.createElement('span'); m.className = 'meta'; k.className = 'kind'; k.textContent = end; m.append(k); li.append(m); }
+    return li;
+  }
+  function showFound(rows, text, bad) {
+    $('#findList').replaceChildren(...rows); $('#findList').hidden = !rows.length;
+    const m = $('#findMsg'); m.className = 'msgline' + (bad ? ' err' : ''); m.textContent = text;
+  }
+  const found = (f, end) => row(PixelIcons.svg(f.system, 20), f.name, `${f.system} · ${fmtBytes(f.bytes)}`, end);
+  $('#findForm').addEventListener('submit', e => {
+    e.preventDefault();
+    api('GET', '/api/picade/roms-search?q=' + encodeURIComponent($('#findQ').value))
+      .then(r => showFound(r.found.map(f => found(f)), r.total ? `${r.total} found${r.total > r.found.length ? `, the first ${r.found.length} shown` : ''}.` : 'Nothing found.'))
+      .catch(err => showFound([], err.message, true));
+  });
+  $('#dupBtn').addEventListener('click', e => {
+    const b = e.currentTarget; b.setAttribute('aria-busy', 'true');
+    api('GET', '/api/picade/roms-duplicates').then(r => {
+      const rows = [...r.same.flatMap((g, i) => g.map(f => found(f, `Same file ${i + 1}`))), ...r.versions.flatMap((g, i) => g.map(f => found(f, `Same game ${i + 1}`)))];
+      showFound(rows, rows.length ? `Files there more than once: ${r.same.length}. Games with several versions: ${r.versions.length}. Arcade systems often share files on purpose. Delete what you don't want from its system's list above.` : 'No duplicates.');
+    }).catch(err => showFound([], err.message, true)).finally(() => b.removeAttribute('aria-busy'));
+  });
+
+  // ── kids' mode, bedtime, saves, BIOS files and play counts ──
+  const say = (id, text, ok) => { const m = $(id); m.className = 'msgline ' + (ok ? 'ok' : 'err'); m.textContent = text; };
+  function renderBed(b) {
+    $('#bedStop').hidden = b.left == null;
+    if (b.left != null) say('#bedMsg', b.left > 90 ? `${Math.round(b.left / 60)} minutes left.` : `${b.left} seconds left.`, true);
+    else if (b.result) say('#bedMsg', b.result, true);
+  }
+  function loadKids() {
+    return api('GET', '/api/picade/kids').then(k => {
+      const b = $('#kidsBtn'); b.setAttribute('aria-pressed', String(k.on)); b.textContent = k.on ? "Turn kids' mode off" : "Turn kids' mode on";
+      $('#kidsState').textContent = `${k.on ? "kids' mode on · " : ''}${k.games} ${k.games === 1 ? 'game' : 'games'} for kids`;
+      renderBed(k.bedtime);
+    }).catch(e => log('Kids: ' + e.message));
+  }
+  $('#kidsBtn').addEventListener('click', e => {
+    const b = e.currentTarget, on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-busy', 'true');
+    api('POST', '/api/picade/kids', { on }).then(() => { say('#kidsMsg', on ? "Kids' mode is on." : "Kids' mode is off.", true); return loadKids(); })
+      .catch(err => say('#kidsMsg', err.message)).finally(() => b.removeAttribute('aria-busy'));
+  });
+  const bed = minutes => api('POST', '/api/picade/bedtime', { minutes, screen_off: $('#bedOff').checked })
+    .then(r => { if (!minutes) say('#bedMsg', 'Timer cancelled.', true); renderBed(r.bedtime); }).catch(err => say('#bedMsg', err.message));
+  $('#bedForm').addEventListener('submit', e => { e.preventDefault(); bed(+$('#bedMin').value); });
+  $('#bedStop').addEventListener('click', () => bed(0));
+  $('#savesForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const b = $('#savesBtn'), fd = new FormData(); fd.append('file', $('#savesFile').files[0]); b.setAttribute('aria-busy', 'true');
+    fetch('/api/picade/saves' + ($('#savesReplace').checked ? '?replace=1' : ''), { method: 'POST', body: fd, credentials: 'same-origin' })
+      .then(r => r.json().then(j => { if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status); return j; }))
+      .then(r => { say('#savesMsg', `${r.restored} put back.` + (r.kept ? ` ${r.kept} already there, so they stayed as they were.` : ''), true); $('#savesFile').value = ''; loadStatus(); })
+      .catch(err => say('#savesMsg', err.message)).finally(() => b.removeAttribute('aria-busy'));
+  });
+  function loadBios() {
+    return api('GET', '/api/picade/bios').then(r => {
+      $('#biosDir').textContent = r.folder;
+      const word = { ok: 'right', found: 'found (not checked)', wrong: 'wrong file', missing: 'missing' };
+      $('#biosList').replaceChildren(...(r.systems.length ? r.systems.map(s => row(PixelIcons.svg(s.system, 20), s.system, s.files.map(f => `${f.name}: ${word[f.state]}`).join(' · ') + (s.ready ? '' : ` (${s.need})`), s.ready ? 'Ready' : 'Not ready'))
+        : [row('–', 'Nothing to check', 'None of the systems you have games for is on the list.')]));
+    }).catch(e => log('BIOS: ' + e.message));
+  }
+  function loadPlayed() {
+    return api('GET', '/api/picade/played').then(r => $('#playedList').replaceChildren(...(r.games.length
+      ? r.games.map((g, i) => row(i + 1, g.name, g.system + (g.last ? ` · last played ${new Date(g.last + 'T12:00').toLocaleDateString()}` : ''), `${g.count}×`))
+      : [row('–', 'Nothing yet', 'Play a game, then restart EmulationStation.')]))).catch(e => log('Most played: ' + e.message));
+  }
+
   // filter the shown system's list as you type (the list itself scrolls inside the card)
   $('#romFilter').addEventListener('input', () => {
     const q = $('#romFilter').value.trim().toLowerCase();
@@ -125,6 +229,7 @@
     $('#esRestart').disabled = !pic.es_running;
     const thr = sys.throttled === 'throttled=0x0' ? 'OK' : (sys.throttled === 'n/a' ? 'n/a' : sys.throttled.replace('throttled=', ''));
     const saves = pic.saves.count;
+    $('#savesCount').textContent = `${saves} ${saves === 1 ? 'file' : 'files'}`;
     $('#stats').replaceChildren(
       stat('CPU temp', sys.cpu_temp != null ? sys.cpu_temp + '°C' : '?', 'Load ' + sys.load[0].toFixed(2), sys.cpu_temp),
       stat('Disk', fmtBytes(sys.disk_used), 'of ' + fmtBytes(sys.disk_total), sys.disk_used / sys.disk_total * 100),
@@ -528,6 +633,6 @@
 
   api('GET', '/api/config').then(c => { $('#pwwarn').hidden = c.password_set; }).catch(() => {});
   refreshRoms().catch(e => log('ROMs: ' + e.message));
-  loadStatus();
-  setInterval(loadStatus, 15000);
+  loadStatus(); loadKids(); loadBios(); loadPlayed();
+  setInterval(() => { loadStatus(); loadKids(); }, 15000);
 })();

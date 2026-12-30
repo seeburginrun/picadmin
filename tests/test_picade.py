@@ -394,10 +394,173 @@ def test_send_platform_checks_space_and_stops(picade, monkeypatch):
 def test_page_layout(picade):
     c = picade[0]
     assert get(c, "/api/picade/page-layout").get_json() == {"layout": None}
-    good = {"order": ["sound", "roms", "btn", "es", "romm", "scr", "m"], "wide": ["roms", "m"]}
+    good = {"order": ["sound", "roms", "btn", "es", "kids", "saves", "bios", "played", "romm", "scr", "m"], "wide": ["roms", "m"]}
     assert post(c, "/api/picade/page-layout", {"layout": good}).get_json()["ok"]
     assert get(c, "/api/picade/page-layout").get_json()["layout"] == dict(good, wide=["m", "roms"])   # stored sorted
     assert post(c, "/api/picade/page-layout", {"layout": {"order": ["roms"], "wide": []}}).status_code == 400
     assert post(c, "/api/picade/page-layout", {"layout": dict(good, wide=["kitchen"])}).status_code == 400
     assert post(c, "/api/picade/page-layout", {"layout": None}).get_json()["layout"] is None    # reset
     assert get(c, "/api/picade/page-layout").get_json() == {"layout": None}
+    # a layout saved before a card existed keeps its order, with the new cards at the end
+    old = ["sound", "roms", "btn", "es", "romm", "scr", "m"]
+    (picade[1]._page_layout_file()).write_text(json.dumps({"order": old, "wide": []}))
+    assert get(c, "/api/picade/page-layout").get_json()["layout"]["order"] == old + ["kids", "saves", "bios", "played"]
+
+
+class Cabinet:
+    """Stands in for the Picade's processes: is EmulationStation running, is a game, what was run."""
+    def __init__(self, p, es=True, game=False):
+        self.es, self.game, self.ran = es, game, []
+        p._run = self.run
+        p.time = type("T", (), {"sleep": staticmethod(lambda s: None), "monotonic": staticmethod(__import__("time").monotonic),
+                                "time": staticmethod(__import__("time").time)})
+        self.p = p
+
+    def run(self, cmd, timeout=10):
+        self.ran.append(cmd)
+        if cmd[0] == "pgrep":
+            return (0 if (self.game if "runcommand" in cmd[-1] else self.es) else 1), ""
+        if cmd[0] == "pkill":
+            if cmd[-1] == self.p.GAME_BINS:
+                self.game = False
+            else:
+                self.es = False
+        if cmd[-1] == "screen-on":
+            self.es = True
+        if cmd[-1] == "screen-off":
+            self.es = False
+        return 0, "Front Left: 64 [55%]"
+
+
+@pytest.fixture
+def lists(picade, tmp_path):
+    c, p, rp, _ = picade
+    p.ES_LISTS, p.ES_SETTINGS = tmp_path / "gamelists", tmp_path / "es_settings.cfg"
+    p.ES_SETTINGS.write_text('<bool name="ScrapeRatings" value="true" />\n')
+    (p.ES_LISTS / "nes").mkdir(parents=True)
+    (p.ES_LISTS / "nes" / "gamelist.xml").write_text(
+        '<?xml version="1.0"?>\n<gameList><game id="7"><path>./old.nes</path><name>Old &amp; Gold</name><desc>Kept</desc>'
+        "<playcount>3</playcount><lastplayed>20260102T101500</lastplayed></game></gameList>")
+    (rp / "roms" / "nes" / "new.nes").write_bytes(b"new")
+    return c, p, rp, Cabinet(p)
+
+
+def test_marks_are_saved_while_emulationstation_is_stopped(lists):
+    c, p, _, cab = lists
+    r = post(c, "/api/picade/marks/nes", {"changes": {"old.nes": {"favorite": True}, "new.nes": {"kidgame": True}}})
+    assert r.get_json() == {"ok": True, "saved": 2}
+    assert get(c, "/api/picade/marks/nes").get_json()["marks"] == {
+        "old.nes": {"favorite": True, "kidgame": False}, "new.nes": {"favorite": False, "kidgame": True}}
+    text = (p.ES_LISTS / "nes" / "gamelist.xml").read_text()
+    assert "<desc>Kept</desc>" in text and 'id="7"' in text and "Old &amp; Gold" in text
+    assert cab.es and [x[0] for x in cab.ran if x[0] in ("pkill", "sudo")] == ["pkill", "sudo"]     # stopped, then started
+
+
+def test_marks_leave_a_running_game_and_a_broken_list_alone(lists):
+    c, p, _, cab = lists
+    f, change = p.ES_LISTS / "nes" / "gamelist.xml", {"changes": {"old.nes": {"favorite": True}}}
+    before = f.read_text()
+    cab.game = True
+    assert post(c, "/api/picade/marks/nes", change).status_code == 409 and cab.es
+    cab.game = False
+    f.write_text("<gameList><game>")
+    assert post(c, "/api/picade/marks/nes", change).status_code == 409
+    assert f.read_text() == "<gameList><game>" and cab.es                                           # started again
+    f.write_text(before)
+    assert post(c, "/api/picade/marks/nes", {"changes": {"gone.nes": {"favorite": True}}}).status_code == 404
+    assert post(c, "/api/picade/marks/nes", {"changes": {"old.nes": {"playcount": True}}}).status_code == 400
+    assert f.read_text() == before
+
+
+def test_played(lists):
+    assert get(lists[0], "/api/picade/played").get_json()["games"] == [
+        {"system": "nes", "name": "Old & Gold", "count": 3, "last": "2026-01-02"}]
+
+
+def test_kids_mode_needs_a_kids_game(lists):
+    c, p, _, _ = lists
+    assert post(c, "/api/picade/kids", {"on": True}).status_code == 409
+    post(c, "/api/picade/marks/nes", {"changes": {"old.nes": {"kidgame": True}}})
+    assert post(c, "/api/picade/kids", {"on": True}).get_json()["ok"]
+    assert '<string name="UIMode" value="Kid" />' in p.ES_SETTINGS.read_text()
+    k = get(c, "/api/picade/kids").get_json()
+    assert k["on"] and k["games"] == 1
+    post(c, "/api/picade/kids", {"on": False})
+    assert 'value="Full"' in p.ES_SETTINGS.read_text() and "ScrapeRatings" in p.ES_SETTINGS.read_text()
+
+
+def test_bedtime(lists):
+    import threading
+    import time as _t
+    c, p, _, cab = lists
+    assert post(c, "/api/picade/bedtime", {"minutes": 601}).status_code == 400
+    b = post(c, "/api/picade/bedtime", {"minutes": 30}).get_json()["bedtime"]
+    assert 1790 <= b["left"] <= 1800 and b["screen_off"]
+    first = p._bed["cancel"]
+    post(c, "/api/picade/bedtime", {"minutes": 0})
+    assert first.is_set() and get(c, "/api/picade/kids").get_json()["bedtime"]["left"] is None
+    # the end of the timer: warn, close the game, then the screen
+    cab.game, p.WARN_AT = True, (0.1,)
+    cancel = threading.Event()
+    p._bed.update(ends=_t.monotonic() + 0.2, cancel=cancel, screen_off=True)
+    p._bedtime_run(p._bed["ends"], cancel)
+    assert not cab.game and not cab.es and p._bed["result"] == "Bedtime: the screen is off."
+    levels = [x[-1] for x in cab.ran if x[0] == "amixer" and "sset" in x]
+    assert levels[-1] == f"{p.load_state()['volume']}%"                                             # the sound came back
+
+
+def test_saves_round_trip(lists):
+    import zipfile as zf
+    c, p, _, cab = lists
+    (p.SAVES / "gba").mkdir(parents=True)
+    (p.SAVES / "gba" / "a.srm").write_bytes(b"one")
+    z = get(c, "/api/picade/saves.zip")
+    assert z.status_code == 200 and zf.ZipFile(io.BytesIO(z.data)).namelist() == ["gba/a.srm"]
+
+    def restore(data, q=""):
+        return c.post("/api/picade/saves" + q, headers=AUTH, environ_base=REMOTE, content_type="multipart/form-data",
+                      data={"file": (io.BytesIO(data), "s.zip")})
+    (p.SAVES / "gba" / "a.srm").write_bytes(b"two")
+    assert restore(z.data).get_json() == {"ok": True, "restored": 0, "kept": 1}
+    assert (p.SAVES / "gba" / "a.srm").read_bytes() == b"two"
+    assert restore(z.data, "?replace=1").get_json()["restored"] == 1
+    assert (p.SAVES / "gba" / "a.srm").read_bytes() == b"one"
+    cab.game = True
+    assert restore(z.data).status_code == 409
+    cab.game = False
+    for bad in ("../out.srm", "/etc/x", "a/../../x", ".hidden"):
+        b = io.BytesIO()
+        with zf.ZipFile(b, "w") as out:
+            out.writestr(bad, "x")
+        assert restore(b.getvalue()).status_code == 400, bad
+    assert restore(b"not a zip").status_code == 400
+    assert c.get("/api/picade/saves.zip", environ_base=REMOTE).status_code == 401
+
+
+def test_bios(picade, monkeypatch):
+    import hashlib
+    c, p, rp, _ = picade
+    for s in ("psx", "intellivision", "segacd"):
+        (rp / "roms" / s).mkdir()
+    for s in ("psx", "intellivision"):
+        (rp / "roms" / s / "game.bin").write_bytes(b"g")
+    p.BIOS.mkdir()
+    (p.BIOS / "scph5501.bin").write_bytes(b"wrong")
+    out = {s["system"]: s for s in get(c, "/api/picade/bios").get_json()["systems"]}
+    assert set(out) == {"psx", "intellivision"} and not out["psx"]["ready"]                         # segacd has no games
+    assert [f["state"] for f in out["psx"]["files"]] == ["missing", "wrong", "missing"]
+    monkeypatch.setitem(p.BIOS_FILES, "psx", ("any", {"scph5501.bin": hashlib.md5(b"wrong").hexdigest(), "scph5502.bin": "x"}))
+    assert get(c, "/api/picade/bios").get_json()["systems"][1]["ready"]
+
+
+def test_search_and_duplicates(picade):
+    c, _, rp, _ = picade
+    (rp / "roms" / "arcade").mkdir()
+    for name, data in {"nes/Zelda (EU).nes": b"eu", "nes/Zelda (USA) [!].nes": b"usa", "arcade/copy.zip": b"x" * 10,
+                       "nes/Big (Disc 1).nes": b"d1", "nes/Big (Disc 2).nes": b"dd2"}.items():
+        (rp / "roms" / name).write_bytes(data)
+    found = get(c, "/api/picade/roms-search?q=zelda").get_json()
+    assert found["total"] == 2 and get(c, "/api/picade/roms-search?q=z").status_code == 400
+    d = get(c, "/api/picade/roms-duplicates").get_json()
+    assert [[g["name"] for g in x] for x in d["same"]] == [["copy.zip", "old.nes"]]
+    assert [[g["name"] for g in x] for x in d["versions"]] == [["Zelda (EU).nes", "Zelda (USA) [!].nes"]]
