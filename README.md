@@ -18,7 +18,7 @@ EmulationStation, and update RetroPie and the OS, without plugging a keyboard in
 
 | Section | What you can do |
 |---|---|
-| ROMs | Upload ROMs to each system's folder, and delete them. Mark favourites and games for kids, search every system, and find duplicates |
+| ROMs | Upload ROMs to each system's folder, and delete them. Deleted and replaced files wait in a recycle bin for 30 days (up to 4 GB), so you can put them back. Mark favourites and games for kids, search every system, and find duplicates |
 | Sound | Set and mute the volume. The level comes back after a restart |
 | Buttons | Map the Picade's buttons for RetroArch and EmulationStation, and save the mappings as profiles |
 | EmulationStation | Restart it, and turn the screen off and on |
@@ -158,7 +158,7 @@ report errors, but the page loads.
 | Admin page and its API | The `admin` password, sent with HTTP Basic authentication over plain HTTP. After 10 different wrong passwords in a minute, that device has to wait a minute |
 | Other apps | Machine tokens with scopes. The Picade keeps only a SHA-256 hash of each token |
 | Root actions | One root-owned helper, `picadmin-maint`, with a fixed list of actions. It's the only command the web service may run with `sudo` |
-| ROM uploads and deletes | Each file stays inside its own system's folder |
+| ROM uploads and deletes | Each file stays inside its own system's folder. A deleted file moves to the recycle bin first |
 | Cross-site requests | Refused: another web page can't use the admin login your browser remembers |
 | SSH | The installer turns off password logins when your user already has an SSH key |
 
@@ -169,7 +169,7 @@ run `sudo picadmin-passwd`. The admin page shows a warning until you do.
 
 ## Roadmap
 
-Nothing is waiting: 1.1.0 finished the list. To suggest something, open an
+Nothing is waiting: 1.2.0 added the recycle bin. To suggest something, open an
 [issue](https://github.com/seeburginrun/picadmin/issues).
 
 ## Licence

@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -40,6 +41,13 @@ BAD_NAME = re.compile(r"[\x00-\x1f\x7f/\\]")
 
 # Uploads are spooled to disk next to the ROMs, not to /tmp (a RAM disk on Debian 13)
 UPLOADS = RETROPIE / ".uploads"
+
+# Deleted and replaced ROMs wait here, as <system>/<when, in ms>~<name>. The dot hides the folder
+# from the system list, and from EmulationStation.
+BIN = ROMS / ".bin"
+BIN_DAYS = 30
+BIN_BYTES = 4 * 1024**3
+BIN_ENTRY = re.compile(r"^(\d{13})~(.+)$")
 
 _state_file = None          # set by init(): CONFIG / "picade.yaml"
 _maint = None               # set by init(): the picadmin-maint path
@@ -189,6 +197,70 @@ def list_systems():
     return out
 
 
+# ── recycle bin ─────────────────────────────────────────
+
+def bin_files():
+    """What's in the bin as (deleted at, in ms; system; name; path), newest first."""
+    out = []
+    for d in BIN.iterdir() if BIN.is_dir() else []:
+        for f in d.iterdir() if d.is_dir() and SYSTEM.match(d.name) else []:
+            m = BIN_ENTRY.match(f.name)
+            if m and f.is_file():
+                out.append((int(m[1]), d.name, m[2], f))
+    return sorted(out, reverse=True)
+
+
+def trim_bin():
+    """Delete for good what's too old, then the oldest until the bin fits. The newest always stays."""
+    total, oldest = 0, (time.time() - BIN_DAYS * 86400) * 1000
+    for i, (at, system, name, f) in enumerate(bin_files()):
+        total += f.stat().st_size
+        if i and total > BIN_BYTES or at < oldest:
+            f.unlink(missing_ok=True)
+            log.info("Bin: %s/%s deleted for good", system, name)
+
+
+def to_bin(p):
+    """Move a ROM to the bin."""
+    d = BIN / p.parent.name
+    d.mkdir(parents=True, exist_ok=True)
+    at = int(time.time() * 1000)
+    while (d / f"{at}~{p.name}").exists():
+        at += 1
+    shutil.move(p, d / f"{at}~{p.name}")
+    trim_bin()
+
+
+@bp.get("/api/picade/bin")
+def api_bin():
+    trim_bin()
+    return jsonify(days=BIN_DAYS, limit=BIN_BYTES, files=[
+        {"id": f.name, "system": system, "name": name, "bytes": f.stat().st_size, "deleted": at // 1000}
+        for at, system, name, f in bin_files()])
+
+
+@bp.post("/api/picade/bin/<system>/<entry>")
+def api_bin_restore(system, entry):
+    f = next((f for _, s, _, f in bin_files() if s == system and f.name == entry), None)
+    if f is None:
+        abort(404)
+    dest = rom_path(system, BIN_ENTRY.match(entry)[2])
+    if dest.exists():
+        return jsonify(ok=False, error=f"{system} already has a file called {dest.name}. Delete that one first"), 409
+    shutil.move(f, dest)
+    log.info("ROM put back: %s/%s", system, dest.name)
+    return jsonify(ok=True)
+
+
+@bp.delete("/api/picade/bin")
+def api_bin_empty():
+    files = bin_files()
+    for *_, f in files:
+        f.unlink(missing_ok=True)
+    log.info("Bin emptied: %s files", len(files))
+    return jsonify(ok=True, deleted=len(files))
+
+
 @bp.get("/api/picade/roms")
 def api_roms():
     return jsonify(systems=list_systems())
@@ -218,6 +290,8 @@ def api_roms_upload(system):
             continue
         tmp = d / f".{name}.part"
         up.save(tmp)
+        if dest.is_file():
+            to_bin(dest)
         os.replace(tmp, dest)
         saved.append(name)
     if saved:
@@ -230,8 +304,8 @@ def api_roms_delete(system, name):
     p = rom_path(system, name)
     if not p.is_file():
         abort(404)
-    p.unlink()
-    log.info("ROM deleted: %s/%s", system, name)
+    to_bin(p)
+    log.info("ROM moved to the bin: %s/%s", system, name)
     return jsonify(ok=True)
 
 
@@ -507,6 +581,8 @@ def unpack_zip(zip_path, dest_dir):
             base = safe_name(Path(member.filename).name)
             if member.is_dir() or not base:
                 continue
+            if (dest_dir / base).is_file():
+                to_bin(dest_dir / base)
             with z.open(member) as src, open(dest_dir / base, "wb") as dst:
                 while chunk := src.read(1 << 20):
                     dst.write(chunk)
@@ -536,6 +612,8 @@ def _send(rom_id):
             unpack_zip(tmp, dest_dir)
             tmp.unlink()
         else:
+            if (dest_dir / name).is_file():
+                to_bin(dest_dir / name)
             os.replace(tmp, dest_dir / name)
         job["state"] = "done"
         log.info("RomM: %s -> %s", name, system)

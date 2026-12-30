@@ -58,8 +58,8 @@ def picade(tmp_path, monkeypatch):
     mixer = []
     p._run = lambda cmd, timeout=10: (mixer.append(cmd) or (0, "Front Left: 64 [55%]"))
     sys.modules["picade"] = p
+    sys.modules.pop("server", None)        # import it once: a second start isn't a first start
     import server as s
-    s = importlib.reload(s)
     return s.app.test_client(), p, rp, mixer
 
 
@@ -86,6 +86,34 @@ def test_upload_list_delete(picade):
     assert names == ["old.nes", "Zelda (EU).nes"]
     assert c.delete("/api/picade/roms/nes/old.nes", headers=AUTH, environ_base=REMOTE).status_code == 200
     assert not (rp / "roms" / "nes" / "old.nes").exists()
+
+
+def test_recycle_bin(picade, monkeypatch):
+    c, p, rp, _ = picade
+    nes, kw = rp / "roms" / "nes", {"headers": AUTH, "environ_base": REMOTE}
+
+    def listed():
+        return get(c, "/api/picade/bin").get_json()["files"]
+
+    def put_back(f):
+        return c.post(f"/api/picade/bin/{f['system']}/{f['id']}", **kw).status_code
+    c.delete("/api/picade/roms/nes/old.nes", **kw)
+    assert [(f["system"], f["name"], f["bytes"]) for f in listed()] == [("nes", "old.nes", 10)]
+    assert [s["system"] for s in get(c, "/api/picade/roms").get_json()["systems"]] == ["nes"]      # the bin isn't a system
+    assert put_back(listed()[0]) == 200 and (nes / "old.nes").read_bytes() == b"x" * 10 and not listed()
+    # a replaced file goes to the bin, and can't be put back over the new one
+    c.post("/api/picade/roms/nes?replace=1", data={"files": (io.BytesIO(b"new"), "old.nes")},
+           content_type="multipart/form-data", **kw)
+    assert (nes / "old.nes").read_bytes() == b"new" and put_back(listed()[0]) == 409
+    assert c.post("/api/picade/bin/nes/1234567890123~..", **kw).status_code == 404
+    assert c.get("/api/picade/bin", environ_base=REMOTE).status_code == 401
+    # over the size limit the oldest goes; the newest stays even when it's too big on its own
+    monkeypatch.setattr(p, "BIN_BYTES", 2)
+    c.delete("/api/picade/roms/nes/old.nes", **kw)
+    assert [f["bytes"] for f in listed()] == [3]
+    (p.BIN / "nes" / "1000000000000~ancient.nes").write_bytes(b"")
+    assert len(listed()) == 1 and not (p.BIN / "nes" / "1000000000000~ancient.nes").exists()
+    assert c.delete("/api/picade/bin", **kw).get_json()["deleted"] == 1 and not listed()
 
 
 def test_paths_stay_inside(picade):

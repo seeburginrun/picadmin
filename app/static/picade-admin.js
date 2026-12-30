@@ -12,6 +12,16 @@
   const logEl = $('#log');
   const log = t => { logEl.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + '  ' + t; };
 
+  // a button that acts on the second press, within 4 seconds
+  function twice(btn, ask, act) {
+    const label = btn.textContent; let to;
+    const reset = () => { clearTimeout(to); btn.classList.remove('armed'); btn.textContent = label; };
+    btn.addEventListener('click', () => {
+      if (btn.classList.contains('armed')) { reset(); act(); return; }
+      btn.classList.add('armed'); btn.textContent = ask; to = setTimeout(reset, 4000);
+    });
+  }
+
   // ── ROMs ──
   let systems = [];
   const sysSel = $('#sysSel');
@@ -47,16 +57,8 @@
         if (marks) meta.append(markBox(f.name, 'favorite', 'Favourite'), markBox(f.name, 'kidgame', 'Kids'));
         const del = document.createElement('button'); del.className = 'danger sm'; del.textContent = 'Delete';
         del.setAttribute('aria-label', `Delete ${f.name}`);
-        let to;
-        del.addEventListener('click', () => {
-          if (!del.classList.contains('armed')) {
-            del.classList.add('armed'); del.textContent = 'Confirm delete?';
-            to = setTimeout(() => { del.classList.remove('armed'); del.textContent = 'Delete'; }, 4000); return;
-          }
-          clearTimeout(to);
-          api('DELETE', `/api/picade/roms/${encodeURIComponent(sys)}/${encodeURIComponent(f.name)}`)
-            .then(() => { log(`Deleted ${f.name}`); refreshRoms(); }).catch(e => log('Delete failed: ' + e.message));
-        });
+        twice(del, 'Confirm delete?', () => api('DELETE', `/api/picade/roms/${encodeURIComponent(sys)}/${encodeURIComponent(f.name)}`)
+          .then(() => { log(`Moved ${f.name} to the recycle bin`); refreshRoms(); }).catch(e => log('Delete failed: ' + e.message)));
         meta.append(del);
         li.append(idx, t, meta);
         ul.append(li);
@@ -118,6 +120,25 @@
     }).catch(err => showFound([], err.message, true)).finally(() => b.removeAttribute('aria-busy'));
   });
 
+  // ── recycle bin ──
+  function binSay(text, ok) { const m = $('#binMsg'); m.className = 'msgline ' + (ok ? 'ok' : 'err'); m.textContent = text; }
+  function loadBin() {
+    return api('GET', '/api/picade/bin').then(r => {
+      $('#bin').hidden = !r.files.length;
+      $('#binInfo').textContent = `${r.files.length} ${r.files.length === 1 ? 'file' : 'files'}, ${fmtBytes(r.files.reduce((a, f) => a + f.bytes, 0))}. Kept for ${r.days} days, up to ${fmtBytes(r.limit)}, then the oldest go for good.`;
+      $('#binList').replaceChildren(...r.files.map(f => {
+        const li = found(f), m = document.createElement('div'), b = document.createElement('button');
+        li.querySelector('.t div').textContent += ` · deleted ${new Date(f.deleted * 1000).toLocaleDateString()}`;
+        m.className = 'meta'; b.type = 'button'; b.className = 'sm'; b.textContent = 'Put back'; b.setAttribute('aria-label', `Put back ${f.name}`);
+        b.addEventListener('click', () => api('POST', `/api/picade/bin/${encodeURIComponent(f.system)}/${encodeURIComponent(f.id)}`)
+          .then(() => { binSay('', true); log(`Put back ${f.name}`); refreshRoms(); }).catch(e => binSay(e.message)));
+        m.append(b); li.append(m); return li;
+      }));
+    }).catch(e => log('Recycle bin: ' + e.message));
+  }
+  twice($('#binEmpty'), 'Delete all for good?', () => api('DELETE', '/api/picade/bin')
+    .then(r => { log(`Recycle bin emptied: ${r.deleted} deleted for good`); loadBin(); }).catch(e => binSay(e.message)));
+
   // ── kids' mode, bedtime, saves, BIOS files and play counts ──
   const say = (id, text, ok) => { const m = $(id); m.className = 'msgline ' + (ok ? 'ok' : 'err'); m.textContent = text; };
   function renderBed(b) {
@@ -168,7 +189,7 @@
     const q = $('#romFilter').value.trim().toLowerCase();
     $$('#romList li').forEach(li => { li.hidden = !!q && !li.textContent.toLowerCase().includes(q); });
   });
-  function refreshRoms() { return api('GET', '/api/picade/roms').then(r => { renderSystems(r.systems); return loadRoms(); }); }
+  function refreshRoms() { return api('GET', '/api/picade/roms').then(r => { renderSystems(r.systems); loadBin(); return loadRoms(); }); }
   sysSel.addEventListener('change', () => { $('#romFilter').value = ''; loadRoms(); });
 
   $('#upForm').addEventListener('submit', e => {

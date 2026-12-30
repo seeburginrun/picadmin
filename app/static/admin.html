@@ -70,6 +70,12 @@
         <div class="msgline" id="findMsg" aria-live="polite"></div>
       </form>
       <ul class="pl rom-list" id="findList" aria-label="Search results" tabindex="0" hidden></ul>
+      <div class="say" id="bin" hidden>
+        <b>Recycle bin</b>
+        <div class="say-row"><span class="hint" id="binInfo"></span><button type="button" class="danger sm" id="binEmpty">Empty the bin</button></div>
+        <div class="msgline" id="binMsg" aria-live="polite"></div>
+        <ul class="pl rom-list" id="binList" aria-label="Deleted ROMs" tabindex="0"></ul>
+      </div>
     </section>
 
       <section class="card" data-card="sound" aria-labelledby="h-sound">
