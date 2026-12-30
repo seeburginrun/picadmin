@@ -229,3 +229,4 @@ label.check { display: inline-flex; gap: var(--space-2); align-items: center; }
 .fx button { display: grid; gap: var(--space-1); justify-content: stretch; justify-items: start; padding: var(--space-2) var(--space-3); text-align: left; }
 .fx i { width: 100%; height: 14px; border-radius: var(--radius-xs); display: block; }
 .fx .primary i { box-shadow: inset 0 0 0 1px rgb(0 0 0 / .2); }
+.note code { overflow-wrap: anywhere; }

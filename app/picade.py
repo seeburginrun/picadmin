@@ -4,6 +4,7 @@ Registered by server.py. Runs as the RetroPie user, so ROMs and
 the sound mixer need no root; OS and emulator updates go through picadmin-maint.
 """
 import datetime as dt
+import hashlib
 import json
 import logging
 import os
@@ -15,10 +16,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 import yaml
-from flask import Blueprint, Response, abort, jsonify, request
+from flask import Blueprint, Response, abort, jsonify, request, send_file
 
 log = logging.getLogger("picadmin.picade")
 bp = Blueprint("picade", __name__)
@@ -232,6 +235,61 @@ def api_roms_delete(system, name):
     return jsonify(ok=True)
 
 
+def rom_files():
+    """Every ROM file as (system, path): the files list_systems counts."""
+    for d in sorted(p for p in ROMS.iterdir() if p.is_dir() and SYSTEM.match(p.name)) if ROMS.is_dir() else []:
+        yield from ((d.name, f) for f in sorted(d.iterdir())
+                    if f.is_file() and not f.name.startswith(".") and f.name != "gamelist.xml")
+
+
+@bp.get("/api/picade/roms-search")
+def api_roms_search():
+    q = request.args.get("q", "").strip().lower()
+    if len(q) < 2:
+        return jsonify(ok=False, error="type at least two letters"), 400
+    found = [{"system": s, "name": f.name, "bytes": f.stat().st_size} for s, f in rom_files() if q in f.name.lower()]
+    return jsonify(found=found[:200], total=len(found))
+
+
+def _title(name):
+    """A game's title without the region, version and dump notes in brackets. A disc number stays."""
+    stem, ext = os.path.splitext(name)
+    disc = "".join(re.findall(r"\((?:disc|disk|side|tape|part) [^)]*\)", stem.lower()))
+    return re.sub(r"[^a-z0-9]+", "", re.sub(r"\([^)]*\)|\[[^\]]*\]", "", stem.lower())) + disc, ext.lower()
+
+
+def _sample(f):
+    """A hash of a file's size and its first and last megabyte: enough to match ROMs without reading
+    whole discs."""
+    size, h = f.stat().st_size, hashlib.sha256()
+    with open(f, "rb") as src:
+        h.update(src.read(1 << 20))
+        src.seek(max(0, size - (1 << 20)))
+        h.update(src.read(1 << 20))
+    return size, h.hexdigest()
+
+
+@bp.get("/api/picade/roms-duplicates")
+def api_roms_duplicates():
+    """The same file twice in any systems, and different versions of one game in one system."""
+    by_size, by_title = {}, {}
+    for s, f in rom_files():
+        size = f.stat().st_size
+        item = {"system": s, "name": f.name, "bytes": size}
+        if size:
+            by_size.setdefault(size, []).append((item, f))
+        title, ext = _title(f.name)
+        if title:
+            by_title.setdefault((s, title, ext), []).append(item)
+    same = {}
+    for group in by_size.values():
+        for item, f in group if len(group) > 1 else []:
+            same.setdefault(_sample(f), []).append(item)
+    same = [g for g in same.values() if len(g) > 1]
+    versions = [g for g in by_title.values() if len(g) > 1 and g not in same]
+    return jsonify(same=same, versions=versions)
+
+
 # ── EmulationStation ────────────────────────────────────
 
 def es_running():
@@ -443,7 +501,6 @@ def api_romm_roms():
 
 def unpack_zip(zip_path, dest_dir):
     """Unpack RomM's zip of a multi-file game flat into dest_dir; names checked like uploads."""
-    import zipfile
     written = []
     with zipfile.ZipFile(zip_path) as z:
         for member in z.infolist():
@@ -1105,7 +1162,7 @@ def api_romm_stop_queue():
 
 # ── page layout (card order and width, set with Edit layout on the page) ──
 
-PAGE_CARDS = ("roms", "sound", "btn", "es", "romm", "scr", "m")
+PAGE_CARDS = ("roms", "sound", "btn", "es", "kids", "saves", "bios", "played", "romm", "scr", "m")
 
 
 def _page_layout_file():
@@ -1118,6 +1175,8 @@ def api_page_layout():
         data = yaml.safe_load(_page_layout_file().read_text()) or {}
     except (OSError, yaml.YAMLError):
         data = {}
+    if isinstance(data, dict) and isinstance(data.get("order"), list):    # saved before a card existed
+        data["order"] += [c for c in PAGE_CARDS if c not in data["order"]]
     return jsonify(layout=data if layout_error(data) is None else None)
 
 
@@ -1146,3 +1205,333 @@ def api_page_layout_save():
     tmp.write_text("# Picade page layout: written by Edit layout on the page\n" + yaml.safe_dump(clean, sort_keys=False))
     os.replace(tmp, _page_layout_file())
     return jsonify(ok=True, layout=clean)
+
+
+# ── EmulationStation's game lists: favourites, children's games and play counts ──
+# EmulationStation keeps these in one gamelist.xml per system. It holds them in memory while it
+# runs and writes them when it exits, so every change here is made while it's stopped.
+
+ES_LISTS = Path(os.environ.get("PICADE_ES_LISTS", Path.home() / ".emulationstation" / "gamelists"))
+RUNCOMMAND = "/opt/retropie/supplementary/runcommand/runcommand.sh"     # runs for as long as a game does
+GAME_BINS = "^/opt/retropie/(emulators|libretrocores|ports)/"
+_es_lock = threading.Lock()
+
+
+def game_running():
+    return _run(["pgrep", "-f", RUNCOMMAND])[0] == 0
+
+
+def _wait_gone(running, seconds):
+    end = time.monotonic() + seconds
+    while running():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.5)
+    return True
+
+
+def with_es_stopped(change):
+    """Stop EmulationStation, make the change, then start it again. None, or why it couldn't."""
+    with _es_lock:
+        if game_running():
+            return "a game is running; close it first"
+        was_running = es_running()
+        try:
+            if was_running:
+                _run(["pkill", "-f", f"^{ES_BIN}"])        # no /tmp/es-restart: it stays stopped
+                if not _wait_gone(es_running, 20):
+                    return "EmulationStation didn't stop, so nothing changed"
+            change()
+        except (OSError, ValueError, ET.ParseError) as e:
+            return f"nothing changed: {e}"
+        finally:
+            if was_running:
+                _run(["sudo", "-n", _maint, "screen-on"], timeout=30)
+    return None
+
+
+def gamelist_file(system):
+    """The list EmulationStation reads: the one beside the ROMs if there is one, else its own."""
+    beside = ROMS / system / "gamelist.xml"
+    return beside if beside.exists() else ES_LISTS / system / "gamelist.xml"
+
+
+def _games(system):
+    """The gamelist's root element, and its <game> elements by file name (games in the system's own
+    folder). Raises ParseError for a broken list, so nothing overwrites it."""
+    f = gamelist_file(system)
+    root = ET.parse(f).getroot() if f.exists() else ET.Element("gameList")
+    games = {}
+    for g in root.findall("game"):
+        path = g.findtext("path") or ""
+        rel = path.removeprefix("./").removeprefix(str(ROMS / system) + "/")
+        if rel and "/" not in rel:
+            games[rel] = g
+    return root, games
+
+
+def _flag(game, tag):
+    return (game.findtext(tag) or "").strip().lower() == "true"
+
+
+@bp.get("/api/picade/marks/<system>")
+def api_marks(system):
+    system_dir(system)
+    try:
+        games = _games(system)[1]
+    except (OSError, ET.ParseError) as e:
+        return jsonify(ok=False, error=f"couldn't read {system}'s game list: {e}"), 500
+    return jsonify(marks={n: {"favorite": _flag(g, "favorite"), "kidgame": _flag(g, "kidgame")}
+                          for n, g in games.items() if _flag(g, "favorite") or _flag(g, "kidgame")})
+
+
+@bp.post("/api/picade/marks/<system>")
+def api_marks_save(system):
+    """{changes: {"game.nes": {"favorite": true, "kidgame": false}}}"""
+    system_dir(system)
+    changes = (request.get_json(force=True) or {}).get("changes")
+    if not isinstance(changes, dict) or not changes or not all(
+            isinstance(c, dict) and c and set(c) <= {"favorite", "kidgame"} for c in changes.values()):
+        return jsonify(ok=False, error="give changes: favorite or kidgame for each game"), 400
+    for name in changes:
+        if not rom_path(system, name).is_file():
+            return jsonify(ok=False, error=f"{name} isn't there"), 404
+
+    def change():
+        root, games = _games(system)
+        for name, marks in changes.items():
+            game = games.get(name)
+            if game is None:
+                game = ET.SubElement(root, "game")
+                ET.SubElement(game, "path").text = f"./{name}"
+            for tag, on in marks.items():
+                el = game.find(tag)
+                if el is None:
+                    el = ET.SubElement(game, tag)
+                el.text = "true" if on else "false"
+        f = gamelist_file(system)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        ET.ElementTree(root).write(tmp, encoding="utf-8", xml_declaration=True)
+        os.replace(tmp, f)
+
+    error = with_es_stopped(change)
+    return (jsonify(ok=False, error=error), 409) if error else jsonify(ok=True, saved=len(changes))
+
+
+@bp.get("/api/picade/played")
+def api_played():
+    """The games EmulationStation has started most. It writes the counts when it exits."""
+    out = []
+    for s in list_systems():
+        try:
+            games = _games(s["system"])[1]
+        except (OSError, ET.ParseError):
+            continue
+        for name, g in games.items():
+            count = (g.findtext("playcount") or "").strip()
+            if count.isdigit() and int(count):
+                when = re.match(r"(\d{4})(\d\d)(\d\d)T", g.findtext("lastplayed") or "")
+                out.append({"system": s["system"], "name": g.findtext("name") or name, "count": int(count),
+                            "last": "-".join(when.groups()) if when else None})
+    return jsonify(games=sorted(out, key=lambda g: (-g["count"], g["name"].lower()))[:20])
+
+
+# ── kids' mode and the bedtime timer ────────────────────
+
+def _ui_mode():
+    return _es_get(ES_SETTINGS.read_text(), "string", "UIMode") or "Full" if ES_SETTINGS.exists() else "Full"
+
+
+@bp.get("/api/picade/kids")
+def api_kids():
+    count = 0
+    for s in list_systems():
+        try:
+            count += sum(_flag(g, "kidgame") for g in _games(s["system"])[1].values())
+        except (OSError, ET.ParseError):
+            pass
+    return jsonify(on=_ui_mode() == "Kid", games=count, bedtime=bedtime())
+
+
+@bp.post("/api/picade/kids")
+def api_kids_set():
+    on = bool((request.get_json(force=True) or {}).get("on"))
+    if not ES_SETTINGS.exists():
+        return jsonify(ok=False, error="EmulationStation settings not found"), 409
+    if on and not api_kids().get_json()["games"]:       # EmulationStation can't show an empty system list
+        return jsonify(ok=False, error="mark at least one game for kids first"), 409
+
+    def change():
+        tmp = ES_SETTINGS.with_suffix(".tmp")
+        tmp.write_text(_es_set(ES_SETTINGS.read_text(), "string", "UIMode", "Kid" if on else "Full"))
+        os.replace(tmp, ES_SETTINGS)
+
+    error = with_es_stopped(change)
+    return (jsonify(ok=False, error=error), 409) if error else jsonify(ok=True, on=on)
+
+
+#: when the sound dips to warn whoever is playing, in seconds before the end
+WARN_AT = (300, 60)
+_bed = {"ends": None, "screen_off": True, "cancel": None, "result": None}
+
+
+def bedtime():
+    left = _bed["ends"] and max(0, round(_bed["ends"] - time.monotonic()))
+    return {"left": left, "screen_off": _bed["screen_off"], "result": _bed["result"]}
+
+
+def _dip():
+    """Turn the sound down and up twice: a warning that works in every emulator."""
+    st = load_state()
+    if st["muted"]:
+        return
+    for _ in range(2):
+        set_mixer(st["volume"] // 4)
+        time.sleep(0.7)
+        now = load_state()                                # someone may have changed it meanwhile
+        set_mixer(0 if now["muted"] else now["volume"])
+        time.sleep(0.7)
+
+
+def end_play(screen_off):
+    """Ask the running game to quit, which lets RetroArch write its save, then turn the screen off."""
+    if game_running():
+        _run(["pkill", "-TERM", "-f", GAME_BINS])
+        if not _wait_gone(game_running, 30):
+            return "The game didn't close."
+    if screen_off:
+        code, out = _run(["sudo", "-n", _maint, "screen-off"], timeout=30)
+        return "Bedtime: the screen is off." if code == 0 else out
+    return "Bedtime: the game is closed."
+
+
+def _bedtime_run(ends, cancel):
+    for before in WARN_AT:
+        if ends - before > time.monotonic():
+            if cancel.wait(ends - before - time.monotonic()):
+                return
+            _dip()
+    if cancel.wait(max(0, ends - time.monotonic())):
+        return
+    result = end_play(_bed["screen_off"])
+    log.info("bedtime: %s", result)
+    if _bed["cancel"] is cancel:
+        _bed.update(ends=None, cancel=None, result=result)
+
+
+@bp.post("/api/picade/bedtime")
+def api_bedtime():
+    """{minutes, screen_off} starts the timer again from now; minutes 0 cancels it. It's kept in
+    memory, so restarting picadmin or the Picade clears it."""
+    body = request.get_json(force=True) or {}
+    minutes = body.get("minutes")
+    if not isinstance(minutes, int) or isinstance(minutes, bool) or not 0 <= minutes <= 600:
+        return jsonify(ok=False, error="minutes must be 0 to 600"), 400
+    with _lock:
+        if _bed["cancel"]:
+            _bed["cancel"].set()
+        _bed.update(ends=None, cancel=None, result=None)
+        if minutes:
+            cancel, ends = threading.Event(), time.monotonic() + minutes * 60
+            _bed.update(ends=ends, cancel=cancel, screen_off=bool(body.get("screen_off", True)))
+            threading.Thread(target=_bedtime_run, args=(ends, cancel), daemon=True).start()
+    return jsonify(ok=True, bedtime=bedtime())
+
+
+# ── saves: download them all, and put them back ─────────
+
+@bp.get("/api/picade/saves.zip")
+def api_saves_zip():
+    out = tempfile.TemporaryFile()                        # in UPLOADS, see init()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(SAVES.rglob("*")) if SAVES.is_dir() else []:
+            if f.is_file() and not f.is_symlink():
+                z.write(f, f.relative_to(SAVES).as_posix())
+    out.seek(0)
+    return send_file(out, mimetype="application/zip", as_attachment=True,
+                     download_name=f"picade-saves-{dt.date.today():%Y-%m-%d}.zip")
+
+
+@bp.post("/api/picade/saves")
+def api_saves_restore():
+    up = request.files.get("file")
+    replace = request.args.get("replace") == "1"
+    if game_running():                                    # RetroArch writes its save again as it exits
+        return jsonify(ok=False, error="a game is running; close it first"), 409
+    if up is None or not zipfile.is_zipfile(up.stream):
+        return jsonify(ok=False, error="choose a saves zip made by this page"), 400
+    up.stream.seek(0)
+    restored, kept = 0, 0
+    with zipfile.ZipFile(up.stream) as z:
+        members = [m for m in z.infolist() if not m.is_dir()]
+        paths = [m.filename.split("/") for m in members]
+        if not members or not all(safe_name(part) == part for parts in paths for part in parts):
+            return jsonify(ok=False, error="that zip is empty or holds unsafe file names"), 400
+        root = SAVES.resolve()
+        if not all((root.joinpath(*parts)).resolve().is_relative_to(root) for parts in paths):
+            return jsonify(ok=False, error="that zip would write outside the saves folder"), 400
+        free = __import__("shutil").disk_usage(RETROPIE).free
+        if sum(m.file_size for m in members) > free - 500 * 1024**2:
+            return jsonify(ok=False, error="not enough space for these saves"), 400
+        for m, parts in zip(members, paths):
+            dest = root.joinpath(*parts)
+            if dest.exists() and not replace:
+                kept += 1
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            tmp = dest.with_name(f".{dest.name}.part")
+            with z.open(m) as src, open(tmp, "wb") as out:
+                while chunk := src.read(1 << 20):
+                    out.write(chunk)
+            os.replace(tmp, dest)
+            restored += 1
+    log.info("saves restored: %s, kept: %s", restored, kept)
+    return jsonify(ok=True, restored=restored, kept=kept)
+
+
+# ── BIOS check ──────────────────────────────────────────
+# The names and MD5 sums come from libretro's System.dat. An empty sum means only the name is
+# checked, because the right file changes with the ROM set. "any" means one of the files is enough.
+
+BIOS = RETROPIE / "BIOS"
+BIOS_FILES = {
+    "3do": ("any", {"panafz10.bin": "51f2f43ae2f3508a14d9f56597e2d3ce"}),
+    "amiga": ("any", {"kick34005.A500": "82a21c1890cae844b3df741f2762d48d", "kick40068.A1200": "646773759326fbac3b2311fd8c8793ee"}),
+    "atari5200": ("all", {"5200.rom": "281f20ea4320404ec820fb7ec0693b38"}),
+    "atarilynx": ("all", {"lynxboot.img": "fcd403db69f54290b51035d82f835e7b"}),
+    "coleco": ("any", {"colecovision.rom": "2c66f5911e5b42b8ebe113403548eee7", "coleco.rom": "2c66f5911e5b42b8ebe113403548eee7"}),
+    "fds": ("all", {"disksys.rom": "ca30b50f880eb660a320674ed365ef7a"}),
+    "intellivision": ("all", {"exec.bin": "62e761035cb657903761800f4437b8af", "grom.bin": "0cd5946c6473e42e8e4c2137785e427f"}),
+    "neogeo": ("all", {"neogeo.zip": ""}),
+    "pce-cd": ("all", {"syscard3.pce": "38179df8f4ac870017db21ebcbf53114"}),
+    "psx": ("any", {"scph5500.bin": "8dd7d5296a650fac7319bce665a6a53c", "scph5501.bin": "490f666e1afb15b7362b406ed1cea246",
+                    "scph5502.bin": "32736f17079d0b2b7024407c39bd3050"}),
+    "saturn": ("any", {"sega_101.bin": "85ec9ca47d8f6807718151cbcca8b964", "mpr-17933.bin": "3240872c70984b6cbfda1586cab68dbe"}),
+    "segacd": ("any", {"bios_CD_E.bin": "e66fa1dc5820d254611fdcdba0662372", "bios_CD_U.bin": "2efd74e3232ff260e371b99f84024f7f",
+                       "bios_CD_J.bin": "278a9397d192149e84e820ac621a8edd"}),
+    "videopac": ("all", {"o2rom.bin": "562d5ebf9e030a40d6fabfc2f33139fd"}),
+}
+BIOS_WHY = {"any": "one of these is enough; each covers a region or model", "all": "needed"}
+
+
+def _bios_state(system, name, md5):
+    here = [d / name for d in (BIOS, ROMS / system) if (d / name).is_file()]
+    if not here:
+        return "missing"
+    if not md5:
+        return "found"
+    # a BIOS is at most a few MB; anything bigger is the wrong file
+    ok = any(f.stat().st_size < 1 << 24 and hashlib.md5(f.read_bytes(), usedforsecurity=False).hexdigest() == md5 for f in here)
+    return "ok" if ok else "wrong"
+
+
+@bp.get("/api/picade/bios")
+def api_bios():
+    out = []
+    for system in [s["system"] for s in list_systems() if s["count"] and s["system"] in BIOS_FILES]:
+        need, files = BIOS_FILES[system]
+        rows = [{"name": n, "state": _bios_state(system, n, md5)} for n, md5 in files.items()]
+        good = [r["state"] in ("ok", "found") for r in rows]
+        out.append({"system": system, "ready": any(good) if need == "any" else all(good), "need": BIOS_WHY[need], "files": rows})
+    return jsonify(folder=str(BIOS), systems=out)

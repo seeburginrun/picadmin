@@ -18,10 +18,14 @@ EmulationStation, and update RetroPie and the OS, without plugging a keyboard in
 
 | Section | What you can do |
 |---|---|
-| ROMs | Upload ROMs to each system's folder, and delete them |
+| ROMs | Upload ROMs to each system's folder, and delete them. Mark favourites and games for kids, search every system, and find duplicates |
 | Sound | Set and mute the volume. The level comes back after a restart |
 | Buttons | Map the Picade's buttons for RetroArch and EmulationStation, and save the mappings as profiles |
 | EmulationStation | Restart it, and turn the screen off and on |
+| Kids and bedtime | Show only the games you marked for kids, and set a timer that closes the game |
+| Saves | Download your high scores and save states as one zip file, and put them back |
+| BIOS files | See which systems need a BIOS file, and which files are missing or wrong |
+| Most played | See the 20 games you start most |
 | From RomM | Send games from a [RomM](https://romm.app/) server straight to the Picade |
 | Scraping | Get box art and descriptions with EmulationStation's scraper or Skyscraper |
 | Updates and maintenance | Update the emulators and the OS in the background, update picadmin, read the logs, reboot and shut down |
@@ -89,6 +93,30 @@ pick up new packages or settings, run the installer again instead. It keeps your
 cd ~/picadmin && git pull && sudo bash install.sh
 ```
 
+## Kids' mode, bedtime and saves
+
+**Kids' mode** turns on EmulationStation's own Kid mode, which hides its menus and lists only the
+games marked for kids. Tick **Kids** next to those games in the **ROMs** list and click **Save marks**,
+then click **Turn kids' mode on**. To turn it off, use the same button, or type the unlock code on the
+Picade: up, up, down, down, left, right, left, right, B, A.
+
+EmulationStation keeps its game lists in memory, so picadmin stops it, saves your marks and starts it
+again. It refuses while a game is running.
+
+**The bedtime timer** closes the game after the minutes you choose. The sound dips twice as a warning
+at 5 minutes and at 1 minute: picadmin can't draw over a running game, and the sound works in every
+emulator. Progress since the last save goes, so save in the game when you hear it. By default the
+screen then turns off, and **Turn the screen on** brings it back. A restart of the Picade clears the timer.
+
+**Saves** come from `~/RetroPie/saves`, which holds RetroArch's saves. Emulators that keep their own
+elsewhere aren't in the zip. When you put saves back, the ones already there stay unless you tick
+**Replace saves that are already there**.
+
+**BIOS files** are checked by name and MD5 sum against
+[libretro's list](https://github.com/libretro/libretro-database/blob/master/dat/System.dat). For Neo Geo,
+picadmin checks only the name, because the right file depends on your ROM set. picadmin never supplies
+BIOS files.
+
 ## Settings
 
 Set these in `/etc/default/picadmin`, then run `sudo systemctl restart picadmin`:
@@ -141,23 +169,7 @@ run `sudo picadmin-passwd`. The admin page shows a warning until you do.
 
 ## Roadmap
 
-Next:
-
-- [ ] **Download and restore your saves** as one zip file, so a dead SD card doesn't take your high
-  scores with it.
-- [ ] **A BIOS check:** which systems need BIOS files, and which of those files are missing or wrong.
-  picadmin would never supply them.
-- [ ] **A kids' mode switch** that puts EmulationStation in its Kid mode, which hides its menus and
-  shows only the games you marked for children.
-
-Later:
-
-- [ ] Search across every system's ROMs, and find duplicates
-- [ ] Mark favourites from the browser
-- [ ] A bedtime timer that warns on the screen, then closes the game
-- [ ] A most-played list
-
-Nothing here has a date. To suggest something, open an
+Nothing is waiting: 1.1.0 finished the list. To suggest something, open an
 [issue](https://github.com/seeburginrun/picadmin/issues).
 
 ## Licence

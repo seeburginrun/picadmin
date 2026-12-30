@@ -61,8 +61,15 @@
         <label class="hint"><input type="checkbox" id="upReplace"> Replace files that are already there</label>
         <div class="msgline" id="upMsg" aria-live="polite"></div>
       </form>
+      <div class="msgline" id="markBar" hidden><span id="markMsg"></span> <button type="button" class="primary sm" id="markSave">Save marks</button> <button type="button" class="sm" id="markUndo">Undo</button></div>
       <input type="search" id="romFilter" placeholder="Filter this system" aria-label="Filter ROMs in this system" spellcheck="false">
       <ul class="pl rom-list" id="romList" aria-label="ROMs in this system" tabindex="0"></ul>
+      <form class="say" id="findForm">
+        <label for="findQ">Search every system</label>
+        <div class="say-row"><input type="search" id="findQ" minlength="2" spellcheck="false"><button type="submit">Search</button><button type="button" id="dupBtn">Find duplicates</button></div>
+        <div class="msgline" id="findMsg" aria-live="polite"></div>
+      </form>
+      <ul class="pl rom-list" id="findList" aria-label="Search results" tabindex="0" hidden></ul>
     </section>
 
       <section class="card" data-card="sound" aria-labelledby="h-sound">
@@ -126,7 +133,43 @@
       <section class="card" data-card="es" aria-labelledby="h-es">
         <h2 id="h-es">EmulationStation</h2>
         <div class="stats" id="stats"></div>
-        <div class="maint-acts"><button id="esRestart">Restart EmulationStation</button></div>
+        <div class="maint-acts"><button id="esRestart">Restart EmulationStation</button><button data-act="screen-off">Turn the screen off</button><button data-act="screen-on">Turn the screen on</button></div>
+      </section>
+
+      <section class="card" data-card="kids" aria-labelledby="h-kids">
+        <h2 id="h-kids">Kids and bedtime <span class="tag" id="kidsState"></span></h2>
+        <p class="note">Kids' mode hides EmulationStation's menus and shows only the games you ticked <b>Kids</b> in the ROMs list. Turn it off here, or type the unlock code on the Picade: up, up, down, down, left, right, left, right, B, A.</p>
+        <div class="say-row"><button type="button" id="kidsBtn" aria-pressed="false">Turn kids' mode on</button><span class="msgline" id="kidsMsg" aria-live="polite"></span></div>
+        <form class="form" id="bedForm">
+          <h3 class="subhead">Bedtime timer</h3>
+          <div class="field"><label for="bedMin">Minutes from now</label><input type="number" id="bedMin" min="1" max="600" value="30" required><small>The sound dips twice as a warning at 5 minutes and at 1 minute. Then the game closes. A game that saves by itself keeps its save, but progress since the last save goes.</small></div>
+          <label class="check"><input type="checkbox" id="bedOff" checked> Then turn the screen off</label>
+          <div class="say-row"><button type="submit">Start the timer</button><button type="button" id="bedStop" hidden>Cancel the timer</button><span class="msgline" id="bedMsg" aria-live="polite"></span></div>
+        </form>
+      </section>
+
+      <section class="card" data-card="saves" aria-labelledby="h-saves">
+        <h2 id="h-saves">Saves <span class="tag" id="savesCount"></span></h2>
+        <p class="note">Your high scores and save states, as one zip file. Keep a copy off the Picade, in case the SD card dies.</p>
+        <div class="say-row"><a class="btn" href="/api/picade/saves.zip" download>Download saves</a></div>
+        <form class="say" id="savesForm">
+          <label for="savesFile">Put saves back</label>
+          <div class="say-row"><input type="file" id="savesFile" accept=".zip,application/zip" required><button type="submit" id="savesBtn">Restore</button></div>
+          <label class="hint"><input type="checkbox" id="savesReplace"> Replace saves that are already there</label>
+          <div class="msgline" id="savesMsg" aria-live="polite"></div>
+        </form>
+      </section>
+
+      <section class="card" data-card="bios" aria-labelledby="h-bios">
+        <h2 id="h-bios">BIOS files</h2>
+        <p class="note">Some systems need a file from the original machine. This checks the ones you have games for, in <code id="biosDir">~/RetroPie/BIOS</code>. picadmin can't supply them.</p>
+        <ul class="pl" id="biosList" aria-label="BIOS files"></ul>
+      </section>
+
+      <section class="card" data-card="played" aria-labelledby="h-played">
+        <h2 id="h-played">Most played</h2>
+        <ol class="pl" id="playedList" aria-label="Most played games"></ol>
+        <p class="hint">EmulationStation writes its counts when it restarts, so today's games may be missing.</p>
       </section>
 
   <section class="card wide" data-card="romm" aria-labelledby="h-romm">
