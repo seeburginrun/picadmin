@@ -139,6 +139,27 @@ run `sudo picadmin-passwd`. The admin page shows a warning until you do.
 
 [SECURITY.md](SECURITY.md) explains how to report a vulnerability.
 
+## Roadmap
+
+Next:
+
+- [ ] **Download and restore your saves** as one zip file, so a dead SD card doesn't take your high
+  scores with it.
+- [ ] **A BIOS check:** which systems need BIOS files, and which of those files are missing or wrong.
+  picadmin would never supply them.
+- [ ] **A kids' mode switch** that puts EmulationStation in its Kid mode, which hides its menus and
+  shows only the games you marked for children.
+
+Later:
+
+- [ ] Search across every system's ROMs, and find duplicates
+- [ ] Mark favourites from the browser
+- [ ] A bedtime timer that warns on the screen, then closes the game
+- [ ] A most-played list
+
+Nothing here has a date. To suggest something, open an
+[issue](https://github.com/seeburginrun/picadmin/issues).
+
 ## Licence
 
 picadmin is free software under the [GNU Affero General Public License 3.0](LICENSE) or any later
