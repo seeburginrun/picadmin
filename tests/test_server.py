@@ -59,3 +59,22 @@ def test_status_has_what_the_page_reads(tmp_path, monkeypatch):
     auth = {"Authorization": "Basic " + base64.b64encode(b"admin:pw").decode()}
     st = s.app.test_client().get("/api/status", headers=auth, environ_base=ENV).get_json()
     assert {"hostname", "ip", "app_version", "throttled", "cpu_temp", "load", "disk_total", "uptime"} <= set(st)
+
+
+def test_pause_after_wrong_passwords(tmp_path, monkeypatch):
+    s = server(tmp_path, monkeypatch)
+    c = s.app.test_client()
+
+    def status(password, env=ENV):
+        login = {"Authorization": "Basic " + base64.b64encode(f"admin:{password}".encode()).decode()}
+        return c.get("/admin", headers=login, environ_base=env).status_code
+
+    assert [status("old") for _ in range(15)] == [401] * 15     # one stale password isn't guessing
+    assert [status(f"guess{i}") for i in range(9)] == [401] * 9
+    assert status("pw") == 429                                  # even the right one waits
+    assert c.get("/admin", environ_base=ENV).status_code == 401
+    assert c.post("/api/action", json={"action": "reboot"}, headers=CTL, environ_base=ENV).status_code == 403
+    assert status("pw", {"REMOTE_ADDR": "192.168.1.11"}) == 200  # nobody else is locked out
+    now = s.time.monotonic()
+    monkeypatch.setattr(s.time, "monotonic", lambda: now + 61)
+    assert status("pw") == 200

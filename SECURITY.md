@@ -11,6 +11,8 @@ Run picadmin on your own home network only, and don't open it to the internet.
 - Calls from the Picade itself don't need the password.
 - The RomM token and scraper logins you save are kept unencrypted on the Picade. The page never
   shows them again, but anyone who can sign in to the Picade over SSH can read them.
+- Don't run a reverse proxy on the Picade itself in front of picadmin. Every visitor would look like a call
+  from the Picade, which needs no password for some actions.
 
 Please don't report these known limits as vulnerabilities.
 
